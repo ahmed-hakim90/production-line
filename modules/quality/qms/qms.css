@@ -89,6 +89,8 @@
 .qms-completion-footer > .qms-muted { margin-inline-end: auto; }
 .qms-line-pull-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; margin-bottom: 14px; }
 .qms-line-pull-filters .qms-btn { min-height: 40px; }
+.qms-sticky-sector-switch { position: sticky; top: 0; z-index: 30; margin-bottom: 12px; border-color: #cbd5e1; background: rgba(255, 255, 255, 0.97); box-shadow: 0 5px 16px rgba(15, 23, 42, 0.12); }
+.qms-sticky-sector-switch .qms-title { margin-top: 0; }
 .qms-line-pull-actions { min-width: 220px; }
 .qms-line-pull-actions .qms-row { align-items: center; }
 .qms-btn-danger { color: #991b1b; border-color: #fecaca; }
@@ -97,7 +99,18 @@
 .qms-dialog-body .qms-btn { min-height: 36px; padding: 6px 10px; font-size: 0.72rem; border-radius: 9px; }
 .qms-line-defect-form, .qms-new-reason-form, .qms-station-form, .qms-slot-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
 .qms-line-defect-form > label, .qms-new-reason-form > label, .qms-station-form > label, .qms-slot-form > label { min-width: 0; }
-.qms-line-defect-list { display: grid; gap: 4px; max-height: 220px; overflow-y: auto; }
+.qms-line-defect-list { display: grid; gap: 7px; max-height: 220px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 9px; background: #f8fafc; }
+.qms-line-defect-list.is-pending { border-color: #fcd34d; background: #fffbeb; }
+.qms-line-defect-list.is-accepted { border-color: #86efac; background: #f0fdf4; box-shadow: 0 3px 12px rgba(22, 163, 74, 0.14); }
+.qms-line-defect-list.is-rejected { border-color: #fda4af; background: #fff1f2; box-shadow: 0 3px 14px rgba(220, 38, 38, 0.18); }
+.qms-defect-entry { justify-content: space-between; padding: 8px 10px; border: 1px solid #fecaca; border-radius: 10px; background: #fff1f2; color: #991b1b; box-shadow: 0 2px 8px rgba(220, 38, 38, 0.12); }
+.qms-defect-entry .qms-defect-edit-row { color: #7f1d1d; }
+.qms-defect-entry .qms-defect-edit-row small { color: #991b1b; }
+.qms-line-defect-list .qms-no-defects { margin: 0; }
+.qms-inspection-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; }
+.qms-inspection-meta > span { display: grid; min-width: 0; gap: 2px; border: 1px solid #dbe3ef; border-radius: 10px; background: #f8fafc; padding: 8px 10px; }
+.qms-inspection-meta small { color: #64748b; font-size: 0.68rem; font-weight: 700; }
+.qms-inspection-meta strong { overflow-wrap: anywhere; color: #1e293b; font-size: 0.78rem; }
 .qms-decision-grid { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .qms-decision-grid > label { width: min(100%, 220px); }
 .qms-decision-options { display: flex; flex-wrap: wrap; gap: 12px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; }
@@ -219,13 +232,14 @@
 .qms-line-status-dot.is-accepted { background: #16a34a; }
 .qms-line-status-dot.is-rejected { background: #dc2626; }
 .qms-line-pull-table td { vertical-align: middle; }
-.qms-line-pull-row { transition: background-color 140ms ease; }
-.qms-line-pull-row:hover { background: #f8fafc; }
+.qms-line-pull-row { transition: background-color 140ms ease, box-shadow 140ms ease; }
+.qms-line-pull-row:hover { background: #f8fafc; box-shadow: inset 0 0 0 1px #94a3b8, 0 2px 9px rgba(15, 23, 42, 0.12); }
 .qms-line-pull-row.is-pending { background: #fffbeb; }
-.qms-line-pull-row.is-pending:hover { background: #fef3c7; }
-.qms-line-pull-row.is-rejected { background: #fff1f2; }
-.qms-line-pull-row.is-rejected:hover { background: #ffe4e6; }
-.qms-line-pull-row.is-accepted { background: #f7fef9; }
+.qms-line-pull-row.is-pending:hover { background: #fef3c7; box-shadow: inset 0 0 0 1px #fbbf24, 0 2px 10px rgba(217, 119, 6, 0.16); }
+.qms-line-pull-row.is-rejected { background: #fff1f2; box-shadow: inset 0 0 0 1px #fda4af, 0 2px 9px rgba(220, 38, 38, 0.14); }
+.qms-line-pull-row.is-rejected:hover { background: #ffe4e6; box-shadow: inset 0 0 0 2px #f87171, 0 3px 12px rgba(220, 38, 38, 0.2); }
+.qms-line-pull-row.is-accepted { background: #f7fef9; box-shadow: inset 0 0 0 1px #86efac, 0 2px 9px rgba(22, 163, 74, 0.12); }
+.qms-line-pull-row.is-accepted:hover { background: #dcfce7; box-shadow: inset 0 0 0 2px #4ade80, 0 3px 12px rgba(22, 163, 74, 0.18); }
 .qms-line-status { display: inline-flex; align-items: center; gap: 6px; border: 1px solid; border-radius: 999px; padding: 5px 9px; font-size: 0.72rem; font-weight: 800; white-space: nowrap; }
 .qms-line-status.is-pending { border-color: #fde68a; background: #fffbeb; color: #92400e; }
 .qms-line-status.is-accepted { border-color: #bbf7d0; background: #f0fdf4; color: #166534; }
@@ -237,7 +251,11 @@
 .qms-btn-compact { min-height: 32px !important; padding: 5px 9px !important; font-size: 0.72rem !important; border-radius: 9px !important; }
 .qms-line-pull-actions { min-width: 210px; white-space: nowrap; }
 .qms-hour-separator td { border: 0; padding: 10px 8px 4px; background: #fff; }
-.qms-hour-separator td > div { display: flex; align-items: center; gap: 8px; border-block: 1px solid #bfdbfe; background: #eff6ff; border-radius: 10px; padding: 8px 10px; }
+.qms-hour-separator-toggle { display: flex; width: 100%; align-items: center; gap: 8px; border: 1px solid #bfdbfe; border-radius: 10px; background: #eff6ff; padding: 8px 10px; color: #1e3a8a; text-align: right; cursor: pointer; }
+.qms-hour-separator-toggle:hover { background: #dbeafe; }
+.qms-hour-separator-toggle:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.qms-hour-separator-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.qms-hour-separator-toggle > svg:last-child { margin-inline-start: auto; color: #2563eb; transition: transform 160ms ease; }
 .qms-hour-separator-dot { width: 9px; height: 9px; border-radius: 50%; background: #2563eb; box-shadow: 0 0 0 3px #dbeafe; }
 .qms-hour-separator small { color: #64748b; font-size: 0.68rem; }
 .qms-hourly-pull-summary { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 4px 0 10px; width: 100%; }
@@ -545,9 +563,9 @@
 .qms-hourly-line-summary > .qms-hourly-line-pending { grid-column: 1 / -1; margin: 0; }
 .qms-line-defects-cell { min-width: 180px; }
 .qms-line-defect-details { display: grid; gap: 4px; margin: 5px 0 0; padding: 0; list-style: none; }
-.qms-line-defect-details li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; border-bottom: 1px solid #e2e8f0; padding: 3px 0; font-size: 0.7rem; }
+.qms-line-defect-details li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; border: 1px solid #fecaca; border-radius: 8px; background: #fff1f2; padding: 5px 7px; color: #991b1b; box-shadow: 0 2px 7px rgba(220, 38, 38, 0.1); font-size: 0.7rem; }
 .qms-line-defect-details li:last-child { border-bottom: 0; }
-.qms-line-defect-details small { width: 100%; color: #64748b; font-size: 0.66rem; }
+.qms-line-defect-details small { width: 100%; color: #7f1d1d; font-size: 0.66rem; }
 .qms-line-defect-empty { display: block; margin-top: 4px; color: #64748b; font-size: 0.68rem; }
 .qms-line-defect-empty.is-clear { color: #15803d; }
 .qms-hourly-total-row { background: #f1f5f9; color: #334155; font-weight: 800; }
@@ -577,7 +595,7 @@
   .qms-daily-inspection-grid { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .qms-line-stat, .qms-line-pull-row { transition: none; }
+  .qms-line-stat, .qms-line-pull-row, .qms-hour-separator-toggle > svg:last-child { transition: none; }
   .qms-line-stat:hover { transform: none; }
 }
 @media (max-width: 720px) {

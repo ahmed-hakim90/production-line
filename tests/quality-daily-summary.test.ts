@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildDailyInspectionSummary } from '../modules/quality/domain/dailyInspectionSummary.ts';
+import { formatTime12Hour } from '../modules/quality/domain/time.ts';
 import type { QualityLinePull } from '../modules/quality/model.ts';
+
+assert.equal(formatTime12Hour('00:00'), '12:00 ص');
+assert.equal(formatTime12Hour('08:15'), '8:15 ص');
+assert.equal(formatTime12Hour('13:05'), '1:05 م');
+assert.equal(formatTime12Hour('23:59'), '11:59 م');
+assert.equal(formatTime12Hour('24:00'), '24:00');
 
 const makePull = (overrides: Partial<QualityLinePull> = {}): QualityLinePull => ({
   id: 'pull-1',

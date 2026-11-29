@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { CheckCircle2, ClipboardList, Clock3, Download, PackageCheck, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ClipboardList, Clock3, Download, PackageCheck, XCircle } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { usePermission } from '@/utils/permissions';
 import { usePrintEngine } from '@/utils/printManager';
@@ -11,7 +11,7 @@ import { QualityLinePullPrint } from '../components/QualityPrintDocuments';
 import { qualityRecordPrintAllowed, rowsMatchingTenant } from '../print/qualityPrintModel';
 import { activeTenantId, qualityUserMessage } from '../services/qualityGateway';
 import { totalLinePullSampleCount, validateAdditionalInspectorAssignments } from '../domain/samples';
-import { localDateIso } from '../domain/time';
+import { formatTime12Hour, localDateIso } from '../domain/time';
 import type {
   QualityDefectLine,
   QualityLinePull,
@@ -53,11 +53,7 @@ interface PullEditDraft {
 }
 
 function formatEvaluationTime(time: string): string {
-  const [rawHour, minutes = '00'] = String(time || '').split(':');
-  const hour = Number(rawHour);
-  if (!Number.isFinite(hour)) return time;
-  const normalizedHour = hour % 12 || 12;
-  return `${normalizedHour}:${minutes.padStart(2, '0')} ${hour >= 12 ? 'م' : 'ص'}`;
+  return formatTime12Hour(time);
 }
 
 
@@ -108,6 +104,7 @@ export const QualityLineSamples: React.FC = () => {
   const [lineFilter, setLineFilter] = useState('');
   const [slotFilter, setSlotFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed'>('all');
+  const [collapsedSlotKeys, setCollapsedSlotKeys] = useState<Set<string> | null>(null);
   const [stationDialogOpen, setStationDialogOpen] = useState(false);
   const [stationDraft, setStationDraft] = useState({ id: '', name: '', technicianId: '' });
   const [slotDialogOpen, setSlotDialogOpen] = useState(false);
@@ -565,7 +562,7 @@ export const QualityLineSamples: React.FC = () => {
   };
 
   const deletePull = async (row: QualityLinePull) => {
-    if (!window.confirm(`هل تريد حذف سحبة ${row.lineName} للفترة ${row.startTime}–${row.endTime}؟ لا يمكن التراجع عن هذا الإجراء.`)) return;
+    if (!window.confirm(`هل تريد حذف سحبة ${row.lineName} للفترة ${formatEvaluationTime(row.startTime)}–${formatEvaluationTime(row.endTime)}؟ لا يمكن التراجع عن هذا الإجراء.`)) return;
     setSaving(true);
     try {
       await qualitySampleService.deletePull(row.id);
@@ -702,7 +699,7 @@ export const QualityLineSamples: React.FC = () => {
       toast.error('الفترات الافتراضية لا يمكن حذفها؛ أضف فترات مخصصة بدلًا منها.');
       return;
     }
-    if (!window.confirm(`إيقاف الفترة ${slot.startTime}–${slot.endTime}؟ ستظل السحبات السابقة محفوظة.`)) return;
+    if (!window.confirm(`إيقاف الفترة ${formatEvaluationTime(slot.startTime)}–${formatEvaluationTime(slot.endTime)}؟ ستظل السحبات السابقة محفوظة.`)) return;
     setSaving(true);
     try {
       await qualitySettingsService.hideSlot(slot.id);
@@ -840,7 +837,7 @@ export const QualityLineSamples: React.FC = () => {
   const pullSetupSteps = [
     { label: 'الخط والمنتج', value: selectedProductionTag?.lineName || 'لم يتم الاختيار', complete: Boolean(selectedProductionTag) },
     { label: 'محطة الفحص', value: selectedStation?.name || 'لم يتم الاختيار', complete: Boolean(selectedStation) },
-    { label: 'فترة السحب', value: selectedSlot ? `${selectedSlot.startTime}–${selectedSlot.endTime}` : 'لم يتم الاختيار', complete: Boolean(selectedSlot) },
+    { label: 'فترة السحب', value: selectedSlot ? `${formatEvaluationTime(selectedSlot.startTime)}–${formatEvaluationTime(selectedSlot.endTime)}` : 'لم يتم الاختيار', complete: Boolean(selectedSlot) },
   ];
 
   if (dailySummaryView) {
@@ -1190,7 +1187,7 @@ export const QualityLineSamples: React.FC = () => {
         </div>
       </section>
 
-      <section className="qms-card" style={{ marginBottom: 12 }}>
+      <section className="qms-card qms-sticky-sector-switch">
         <h2 className="qms-title">القسم</h2>
         <SectorSwitch value={sector} onChange={(value) => {
           setSector(value);
@@ -1354,7 +1351,7 @@ export const QualityLineSamples: React.FC = () => {
               }
             }}
             placeholder="اختر فترة السحب..."
-            options={slots.map((slot) => ({ value: slot.slotKey, label: `${slot.startTime}–${slot.endTime}` }))}
+            options={slots.map((slot) => ({ value: slot.slotKey, label: `${formatEvaluationTime(slot.startTime)}–${formatEvaluationTime(slot.endTime)}` }))}
           />
           <label>
             <span className="qms-label">إجمالي عينات السحبة</span>
@@ -1464,7 +1461,7 @@ export const QualityLineSamples: React.FC = () => {
             <span className="qms-label">فترة السحب</span>
             <select className="qms-input" value={slotFilter} onChange={(event) => setSlotFilter(event.target.value)}>
               <option value="">كل الفترات</option>
-              {pullSlotOptions.map((slot) => <option key={slot.slotKey} value={slot.slotKey}>{slot.startTime}–{slot.endTime}{slot.isActive ? '' : ' (متوقفة)'}</option>)}
+              {pullSlotOptions.map((slot) => <option key={slot.slotKey} value={slot.slotKey}>{formatEvaluationTime(slot.startTime)}–{formatEvaluationTime(slot.endTime)}{slot.isActive ? '' : ' (متوقفة)'}</option>)}
             </select>
           </label>
           <label>
@@ -1518,19 +1515,33 @@ export const QualityLineSamples: React.FC = () => {
               {visibleRows.map((row, index) => {
                 const previous = visibleRows[index - 1];
                 const startsHourGroup = !previous || previous.slotKey !== row.slotKey;
+                const hourCollapsed = collapsedSlotKeys === null || collapsedSlotKeys.has(row.slotKey);
                 return (
                 <React.Fragment key={row.id}>
                   {startsHourGroup ? (
                     <tr className="qms-hour-separator" key={`hour-${row.slotKey}`}>
                       <td colSpan={11}>
-                        <div>
+                        <button
+                          type="button"
+                          className="qms-hour-separator-toggle"
+                          aria-expanded={!hourCollapsed}
+                          aria-label={`${hourCollapsed ? 'فتح' : 'إغلاق'} سحبات الفترة ${formatEvaluationTime(row.startTime)}–${formatEvaluationTime(row.endTime)}`}
+                          onClick={() => setCollapsedSlotKeys((current) => {
+                            const next = new Set(current || visibleRows.map((item) => item.slotKey));
+                            if (next.has(row.slotKey)) next.delete(row.slotKey);
+                            else next.add(row.slotKey);
+                            return next;
+                          })}
+                        >
                           <span className="qms-hour-separator-dot" />
-                          <strong>{row.startTime}–{row.endTime}</strong>
-                          <small>السحبات المسجلة في هذه الساعة</small>
-                        </div>
+                          <strong>{formatEvaluationTime(row.startTime)}–{formatEvaluationTime(row.endTime)}</strong>
+                          <small>{visibleRows.filter((item) => item.slotKey === row.slotKey).length} سحبات مسجلة</small>
+                          <ChevronDown size={18} aria-hidden="true" />
+                        </button>
                       </td>
                     </tr>
                   ) : null}
+                  {hourCollapsed ? null : (
                   <tr className={`qms-line-pull-row ${row.status !== 'completed' ? 'is-pending' : row.palletRejected ? 'is-rejected' : 'is-accepted'}`}>
                   <td>
                     {row.status === 'pending' ? (
@@ -1540,12 +1551,12 @@ export const QualityLineSamples: React.FC = () => {
                         onChange={(event) => setSelectedPendingIds((current) => event.target.checked
                           ? [...current, row.id]
                           : current.filter((id) => id !== row.id))}
-                        aria-label={`تحديد سحبة ${row.lineName} ${row.startTime}-${row.endTime}`}
+                        aria-label={`تحديد سحبة ${row.lineName} ${formatEvaluationTime(row.startTime)}-${formatEvaluationTime(row.endTime)}`}
                       />
                     ) : <span className="qms-muted">—</span>}
                   </td>
                   <td>{row.date}</td>
-                  <td>{row.startTime}–{row.endTime}</td>
+                  <td>{formatEvaluationTime(row.startTime)}–{formatEvaluationTime(row.endTime)}</td>
                   <td>{row.lineName}</td>
                   <td>{row.productName}</td>
                   <td>{row.stationName}</td>
@@ -1596,6 +1607,7 @@ export const QualityLineSamples: React.FC = () => {
                     ) : null}
                   </td>
                   </tr>
+                  )}
                 </React.Fragment>
                 );
               })}
@@ -1631,7 +1643,7 @@ export const QualityLineSamples: React.FC = () => {
                   }}
                 >
                   <div className="qms-hourly-pull-summary-head">
-                    <strong>{summary.period}</strong>
+                    <strong>{summary.period.split('–').map(formatEvaluationTime).join('–')}</strong>
                     <span>{summary.pulls} سحبات</span>
                     <button
                       type="button"
@@ -1663,7 +1675,7 @@ export const QualityLineSamples: React.FC = () => {
                     <span className="is-accepted"><small>مقبولة</small><strong>{summary.accepted}</strong></span>
                     <span className="is-rejected"><small>مرفوضة</small><strong>{summary.rejected}</strong></span>
                   </div>
-                  <div className="qms-hourly-line-summaries" aria-label={`ملخص خطوط الفترة ${summary.period}`}>
+                  <div className="qms-hourly-line-summaries" aria-label={`ملخص خطوط الفترة ${summary.period.split('–').map(formatEvaluationTime).join('–')}`}>
                     {summary.lineSummaries.map((line) => (
                       <div
                         className={`qms-hourly-line-summary${line.rejected > 0 ? ' is-rejected' : ''}${line.accepted > 0 && line.rejected === 0 ? ' is-accepted' : ''}`}
@@ -1712,12 +1724,19 @@ export const QualityLineSamples: React.FC = () => {
       <Dialog open={inspectionOpen} onOpenChange={setInspectionOpen}>
         <DialogContent dir="rtl" className="max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{active ? `فحص السحبة — ${active.lineName} / ${active.startTime}–${active.endTime}` : 'فحص السحبة'}</DialogTitle>
+            <DialogTitle>{active ? `فحص السحبة — ${active.lineName} / ${formatEvaluationTime(active.startTime)}–${formatEvaluationTime(active.endTime)}` : 'فحص السحبة'}</DialogTitle>
             <DialogDescription>سجّل أسباب العيوب واتخذ قرار السحبة قبل اعتمادها.</DialogDescription>
           </DialogHeader>
           {active ? (
             <div className="qms-dialog-body">
-              <p className="qms-muted">التاريخ: {active.date} — المنتج: {active.productName} — العينة: {totalLinePullSampleCount(active)} قطعة</p>
+              <div className="qms-inspection-meta" aria-label="بيانات السحبة">
+                <span><small>الخط</small><strong>{active.lineName}</strong></span>
+                <span><small>المنتج</small><strong>{active.productName}</strong></span>
+                <span><small>الفاحص</small><strong>{active.inspectorName || 'غير محدد'}</strong></span>
+                <span><small>رقم السحبة</small><strong dir="ltr">{active.id}</strong></span>
+                <span><small>الفترة</small><strong>{formatEvaluationTime(active.startTime)}–{formatEvaluationTime(active.endTime)}</strong></span>
+                <span><small>التاريخ والعينات</small><strong>{active.date} · {totalLinePullSampleCount(active)} قطعة</strong></span>
+              </div>
               {active.status === 'completed' ? (
                 <p className={active.palletRejected ? 'qms-inspection-result qms-inspection-rejected' : 'qms-inspection-result qms-inspection-accepted'}>
                   الفحص مكتمل — القرار: {active.palletRejected ? 'مرفوض' : 'مقبول'} — طريقة القرار: {active.decisionMode === 'manual_accept' ? 'قبول يدوي' : active.decisionMode === 'manual_reject' ? 'رفض يدوي' : 'تلقائي'}
@@ -1779,7 +1798,7 @@ export const QualityLineSamples: React.FC = () => {
                 </>
               ) : <p className="qms-muted">ليست لديك صلاحية إنهاء الفحص.</p>}
 
-              <div className="qms-line-defect-list">
+              <div className={`qms-line-defect-list${active.status === 'completed' ? active.palletRejected ? ' is-rejected' : ' is-accepted' : ' is-pending'}`}>
                 {defects.length > 0 ? defects.map((defect, index) => (
                   <div className="qms-row qms-defect-entry" key={`${defect.reasonId}-${index}`}>
                     <span className="qms-defect-edit-row">
@@ -1896,7 +1915,7 @@ export const QualityLineSamples: React.FC = () => {
             <div className="qms-master-list">
               {managedSlots.map((slot) => (
                 <div className="qms-master-list-item" key={slot.id}>
-                  <span><strong>{slot.startTime}–{slot.endTime}</strong>{slot.isActive ? '' : ' — متوقفة'}</span>
+                  <span><strong>{formatEvaluationTime(slot.startTime)}–{formatEvaluationTime(slot.endTime)}</strong>{slot.isActive ? '' : ' — متوقفة'}</span>
                   {slot.isActive && !slot.id.startsWith('standard-') ? (
                     <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger" disabled={saving} onClick={() => void hideSlot(slot)}>إيقاف</button>
                   ) : null}
@@ -1948,7 +1967,7 @@ export const QualityLineSamples: React.FC = () => {
                     inspectorName: station?.defaultInspectorName || '',
                   } : current);
                 }} placeholder="اختر المحطة..." options={editStations.map((station) => ({ value: station.id, label: station.isActive === false ? `${station.name} (متوقفة)` : station.name }))} />
-                <MasterSelect label="الفترة" value={editDraft.slotKey} onChange={(value) => updateEditDraft('slotKey', value)} placeholder="اختر الفترة..." options={editSlotOptions.map((slot) => ({ value: slot.slotKey, label: `${slot.startTime}–${slot.endTime}${slot.isActive ? '' : ' (متوقفة)'}` }))} />
+                <MasterSelect label="الفترة" value={editDraft.slotKey} onChange={(value) => updateEditDraft('slotKey', value)} placeholder="اختر الفترة..." options={editSlotOptions.map((slot) => ({ value: slot.slotKey, label: `${formatEvaluationTime(slot.startTime)}–${formatEvaluationTime(slot.endTime)}${slot.isActive ? '' : ' (متوقفة)'}` }))} />
                 <label><span className="qms-label">مراقب المحطة</span><input className="qms-input" value={editStationInspectorName} readOnly placeholder="اختر محطة الفحص أولاً" /></label>
                 <label><span className="qms-label">إجمالي عينات السحبة</span><input className="qms-input" type="number" min={1} step={1} value={editDraft.sampleCount} onChange={(event) => updateEditDraft('sampleCount', Number(event.target.value))} /></label>
                 <label><span className="qms-label">حد الرفض</span><input className="qms-input" type="number" min={0} step={1} value={editDraft.rejectLimit} onChange={(event) => updateEditDraft('rejectLimit', Math.max(0, Number(event.target.value)))} /></label>

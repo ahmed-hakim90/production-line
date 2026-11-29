@@ -6,6 +6,15 @@ export function localTimeHm(date = new Date()): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
+export function formatTime12Hour(time: string): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(time || ''));
+  if (!match) return time;
+  const hour = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hour < 0 || hour > 23 || minutes < 0 || minutes > 59) return time;
+  return `${hour % 12 || 12}:${String(minutes).padStart(2, '0')} ${hour >= 12 ? 'م' : 'ص'}`;
+}
+
 export function assertSlotWindow(input: {
   startTime: string;
   endTime: string;
