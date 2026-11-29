@@ -89,7 +89,7 @@
 .qms-completion-footer > .qms-muted { margin-inline-end: auto; }
 .qms-line-pull-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; margin-bottom: 14px; }
 .qms-line-pull-filters .qms-btn { min-height: 40px; }
-.qms-sticky-sector-switch { position: sticky; top: 0; z-index: 30; margin-bottom: 12px; border-color: #cbd5e1; background: rgba(255, 255, 255, 0.97); box-shadow: 0 5px 16px rgba(15, 23, 42, 0.12); }
+.qms-sticky-sector-switch { position: sticky; top: calc(52px + 8px); z-index: 30; margin-bottom: 12px; border-color: #cbd5e1; background: rgba(255, 255, 255, 0.97); box-shadow: 0 5px 16px rgba(15, 23, 42, 0.12); }
 .qms-sticky-sector-switch .qms-title { margin-top: 0; }
 .qms-line-pull-actions { min-width: 220px; }
 .qms-line-pull-actions .qms-row { align-items: center; }
