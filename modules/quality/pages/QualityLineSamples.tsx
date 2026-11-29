@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CheckCircle2, ClipboardList, Clock3, Download, PackageCheck, XCircle } from 'lucide-react';
@@ -51,8 +52,19 @@ interface PullEditDraft {
   decisionMode: 'auto' | 'manual_accept' | 'manual_reject';
 }
 
+function formatEvaluationTime(time: string): string {
+  const [rawHour, minutes = '00'] = String(time || '').split(':');
+  const hour = Number(rawHour);
+  if (!Number.isFinite(hour)) return time;
+  const normalizedHour = hour % 12 || 12;
+  return `${normalizedHour}:${minutes.padStart(2, '0')} ${hour >= 12 ? 'م' : 'ص'}`;
+}
+
+
 export const QualityLineSamples: React.FC = () => {
   const { can } = usePermission();
+  const location = useLocation();
+  const dailySummaryView = location.pathname.endsWith('/quality/hourly-evaluation');
   const permissions = useAppStore((state) => state.userPermissions);
   const printTemplate = useAppStore((state) => state.systemSettings.printTemplate);
   const { printDocument } = usePrintEngine();
@@ -114,7 +126,26 @@ export const QualityLineSamples: React.FC = () => {
   const [loadingData, setLoadingData] = useState(true);
   const [loadError, setLoadError] = useState('');
   const hourlySummaryRefs = useRef(new Map<string, HTMLElement>());
+  const hourlySummaryDocumentRef = useRef<HTMLDivElement>(null);
   const [selectedPendingIds, setSelectedPendingIds] = useState<string[]>([]);
+  const [evaluationScale, setEvaluationScale] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('quality:hourly-evaluation-scale') || 'null');
+      if (saved && typeof saved.goodMax === 'number' && typeof saved.fairMax === 'number' && typeof saved.poorMax === 'number') return saved;
+    } catch {}
+    return { goodMax: 3, fairMax: 6, poorMax: 9 };
+  });
+  const [evaluationSignatures, setEvaluationSignatures] = useState<Array<{ title: string; name: string }>>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('quality:hourly-evaluation-signatures') || 'null');
+      if (Array.isArray(saved) && saved.every((item) => typeof item.title === 'string')) return saved;
+    } catch {}
+    return [
+      { title: 'مدير الإنتاج', name: '' },
+      { title: 'أخصائي الجودة', name: '' },
+      { title: 'مشرف الخط', name: '' },
+    ];
+  });
 
   const load = async () => {
     setLoadingData(true);
@@ -811,6 +842,311 @@ export const QualityLineSamples: React.FC = () => {
     { label: 'محطة الفحص', value: selectedStation?.name || 'لم يتم الاختيار', complete: Boolean(selectedStation) },
     { label: 'فترة السحب', value: selectedSlot ? `${selectedSlot.startTime}–${selectedSlot.endTime}` : 'لم يتم الاختيار', complete: Boolean(selectedSlot) },
   ];
+
+  if (dailySummaryView) {
+    const selectedLineName = masters.lines.find((line) => line.id === lineFilter)?.name || 'جميع الخطوط';
+    const evaluationLines = lineFilter
+      ? masters.lines.filter((line) => line.id === lineFilter)
+      : masters.lines.filter((line) => hourlySummaries.some((summary) =>
+        summary.lineSummaries.some((lineSummary) => lineSummary.lineId === line.id),
+      ));
+    const printSlots = [...slots]
+      .sort((left, right) => left.startTime.localeCompare(right.startTime))
+      .slice(0, 8);
+    if (printSlots.length === 0) {
+      printSlots.push(
+        ...hourlySummaries
+          .map((summary) => {
+            const row = visibleRows.find((item) => item.slotKey === summary.slotKey);
+            return row
+              ? { id: row.slotKey, slotKey: row.slotKey, startTime: row.startTime, endTime: row.endTime }
+              : null;
+          })
+          .filter((slot): slot is QualitySampleSlot => Boolean(slot))
+          .sort((left, right) => left.startTime.localeCompare(right.startTime)),
+      );
+    }
+    const lineDocuments = evaluationLines.length > 0
+      ? evaluationLines.map((line) => {
+        const lineRows = visibleRows.filter((row) => row.lineId === line.id);
+        const totalDefects = lineRows.reduce((sum, row) => sum + Number(row.defectCount || 0), 0);
+        const totalSamples = lineRows.reduce((sum, row) => sum + totalLinePullSampleCount(row), 0);
+        const totalAccepted = lineRows.filter((row) => row.status === 'completed' && !row.palletRejected).length;
+        const totalRejected = lineRows.filter((row) => row.status === 'completed' && row.palletRejected).length;
+        const pending = lineRows.filter((row) => row.status !== 'completed').length;
+        return { line, lineRows, totalDefects, totalSamples, totalAccepted, totalRejected, pending };
+      })
+      : [{
+        line: { id: '', name: 'جميع الخطوط' } as (typeof masters.lines)[number],
+        lineRows: visibleRows,
+        totalDefects: visibleRows.reduce((sum, row) => sum + Number(row.defectCount || 0), 0),
+        totalSamples: visibleRows.reduce((sum, row) => sum + totalLinePullSampleCount(row), 0),
+        totalAccepted: visibleRows.filter((row) => row.status === 'completed' && !row.palletRejected).length,
+        totalRejected: visibleRows.filter((row) => row.status === 'completed' && row.palletRejected).length,
+        pending: visibleRows.filter((row) => row.status !== 'completed').length,
+      }];
+    return (
+      <QmsPage
+        title="ملخص الخطوط اليومي"
+        subtitle="نموذج تقييم جودة سحب عينات الخطوط مع تجميع كل فترة بعرض الصفحة."
+        actions={
+          <div className="qms-row">
+            <input className="qms-input" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+            <label>
+              <span className="qms-label">الخط</span>
+              <select
+                className="qms-input"
+                value={lineFilter}
+                onChange={(event) => setLineFilter(event.target.value)}
+              >
+                <option value="">جميع الخطوط</option>
+                {masters.lines.map((line) => (
+                  <option key={line.id} value={line.id || ''}>{line.name}</option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="qms-btn qms-btn-ghost"
+              onClick={() => window.print()}
+            >
+              طباعة A4 بالعرض
+            </button>
+            <button
+              type="button"
+              className="qms-btn qms-btn-primary"
+              onClick={async () => {
+                const node = hourlySummaryDocumentRef.current;
+                if (!node) return;
+                node.classList.add('is-exporting-hour');
+                try {
+                  await exportAsImage(node, `تقييم-جودة-${selectedLineName}-${date}`, { width: 1080, windowHeight: 1400 });
+                  toast.success('تم تنزيل نموذج تقييم الخطوط اليومي.');
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : 'تعذر تنزيل النموذج.');
+                } finally {
+                  node.classList.remove('is-exporting-hour');
+                }
+              }}
+            >
+              <Download size={15} aria-hidden="true" />
+              تنزيل النموذج
+            </button>
+          </div>
+        }
+      >
+        <details className="qms-card qms-hourly-evaluation-settings no-print" style={{ marginBottom: 12 }}>
+          <summary className="qms-label" style={{ cursor: 'pointer' }}>معادلة التقييم والتوقيعات</summary>
+          <div className="qms-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(150px, 1fr))', marginTop: 10 }}>
+            <label><span className="qms-label">تقييم 4 حتى العيوب</span><input className="qms-input" type="number" min={1} value={evaluationScale.goodMax} onChange={(event) => setEvaluationScale((current) => ({ ...current, goodMax: Math.max(1, Number(event.target.value) || 1) }))} /></label>
+            <label><span className="qms-label">تقييم 3 حتى العيوب</span><input className="qms-input" type="number" min={1} value={evaluationScale.fairMax} onChange={(event) => setEvaluationScale((current) => ({ ...current, fairMax: Math.max(current.goodMax, Number(event.target.value) || current.goodMax) }))} /></label>
+            <label><span className="qms-label">تقييم 2 حتى العيوب</span><input className="qms-input" type="number" min={1} value={evaluationScale.poorMax} onChange={(event) => setEvaluationScale((current) => ({ ...current, poorMax: Math.max(current.fairMax, Number(event.target.value) || current.fairMax) }))} /></label>
+          </div>
+          <div className="qms-row" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
+            <button type="button" className="qms-btn qms-btn-primary" onClick={() => {
+              localStorage.setItem('quality:hourly-evaluation-scale', JSON.stringify(evaluationScale));
+              localStorage.setItem('quality:hourly-evaluation-signatures', JSON.stringify(evaluationSignatures));
+              toast.success('تم حفظ معادلة التقييم والتوقيعات.');
+            }}>حفظ إعدادات النموذج</button>
+          </div>
+          <div className="qms-hourly-evaluation-signature-settings">
+            {evaluationSignatures.map((signature, index) => (
+              <div className="qms-row" key={`${signature.title}-${index}`}>
+                <label><span className="qms-label">عنوان التوقيع</span><input className="qms-input" maxLength={80} value={signature.title} onChange={(event) => setEvaluationSignatures((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item))} /></label>
+                <label><span className="qms-label">الاسم</span><input className="qms-input" maxLength={80} value={signature.name} onChange={(event) => setEvaluationSignatures((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item))} /></label>
+                <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setEvaluationSignatures((current) => current.filter((_, itemIndex) => itemIndex !== index))}>حذف التوقيع</button>
+              </div>
+            ))}
+            <button type="button" className="qms-btn qms-btn-ghost" disabled={evaluationSignatures.length >= 8} onClick={() => setEvaluationSignatures((current) => [...current, { title: 'توقيع', name: '' }])}>إضافة توقيع</button>
+          </div>
+        </details>
+        <div
+          className="qms-hourly-evaluation-pages"
+          dir="rtl"
+          ref={hourlySummaryDocumentRef}
+          aria-label="نماذج تقييم جودة الخطوط اليومية"
+        >
+          {lineDocuments.map((document, documentIndex) => (
+            <section
+              className="qms-hourly-evaluation-document"
+              key={document.line.id || 'all-lines'}
+              aria-label={`نموذج تقييم جودة خط ${document.line.name}`}
+            >
+              <header className="qms-hourly-evaluation-header">
+                <div>
+                  <strong>نموذج تقييم الجودة اليومية لكل ساعة</strong>
+                  <span>قسم الجودة — سحب عينات الخطوط</span>
+                </div>
+                <div className="qms-hourly-evaluation-brand" aria-label="المغربي EL MAGHRABY">
+                  <b>المغربي</b>
+                  <span>EL MAGHRABY</span>
+                </div>
+              </header>
+              <div className="qms-hourly-evaluation-meta">
+                <span><small>التاريخ</small><strong>{date}</strong></span>
+                <span>
+                  <small>الخط / المنتج</small>
+                  <strong>
+                    {document.line.name}
+                    {' — '}
+                    {[...new Set(document.lineRows.map((row) => row.productName).filter(Boolean))]
+                      .sort((left, right) => left.localeCompare(right, 'ar', { numeric: true }))
+                      .join('، ') || 'غير محدد'}
+                  </strong>
+                </span>
+              </div>
+              <div className="qms-hourly-evaluation-product-tables">
+                {(() => {
+                  const productNames = [...new Set(document.lineRows.map((row) => row.productName).filter(Boolean))]
+                    .sort((left, right) => left.localeCompare(right, 'ar', { numeric: true }));
+                  const products = productNames.length > 0 ? productNames : ['غير محدد'];
+                  const hourlyEvaluations: number[] = [];
+                  return products.map((productName) => (
+                    <section className="qms-hourly-evaluation-product-table" key={productName}>
+                      <h4>المنتج: {productName}</h4>
+                      <table className="qms-hourly-evaluation-table">
+                        <thead>
+                          <tr>
+                            <th>الفترة الزمنية</th>
+                            <th>عدد السحبات</th>
+                            <th>عدد العينات</th>
+                            <th>عدد العيوب</th>
+                            <th>العيوب</th>
+                            <th>حالة الفحص</th>
+                            <th>الإجراء التصحيحي</th>
+                            <th>التقييم</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {printSlots.map((slot) => {
+                            const slotRows = document.lineRows.filter((row) =>
+                              row.slotKey === slot.slotKey
+                              && (productName === 'غير محدد' ? !row.productName : row.productName === productName),
+                            );
+                            const defects = new Map<string, { label: string; count: number }>();
+                            slotRows.forEach((row) => {
+                              (row.defects || []).forEach((defect) => {
+                                const key = defect.reasonId || defect.reasonLabel;
+                                const current = defects.get(key) || { label: defect.reasonLabel, count: 0 };
+                                current.count += Number(defect.count || 0);
+                                defects.set(key, current);
+                              });
+                            });
+                            const defectText = [...defects.values()]
+                              .sort((left, right) => right.count - left.count)
+                              .map((defect) => `${defect.label}: ${defect.count}`)
+                              .join(' • ');
+                            const completedRows = slotRows.filter((row) => row.status === 'completed');
+                            const rejected = completedRows.filter((row) => row.palletRejected).length > 0;
+                            const pending = slotRows.some((row) => row.status !== 'completed');
+                            const defectCount = slotRows.reduce((sum, row) => sum + Number(row.defectCount || 0), 0);
+                            const sampleCount = slotRows.reduce((sum, row) => sum + totalLinePullSampleCount(row), 0);
+                            const result = rejected
+                              ? 'مرفوض'
+                              : pending
+                                ? 'قيد الفحص'
+                                : completedRows.length > 0
+                                  ? 'مقبول'
+                                  : 'لا توجد سحبة';
+                            let evaluation: number | null = null;
+                            if (completedRows.length > 0) {
+                              evaluation = rejected
+                                ? 0
+                                : defectCount === 0
+                                  ? 5
+                                  : defectCount <= evaluationScale.goodMax
+                                    ? 4
+                                    : defectCount <= evaluationScale.fairMax
+                                      ? 3
+                                      : defectCount <= evaluationScale.poorMax
+                                        ? 2
+                                        : 1;
+                              hourlyEvaluations.push(evaluation);
+                            }
+                            return (
+                              <tr key={slot.slotKey}>
+                                <td>{formatEvaluationTime(slot.startTime)}–{formatEvaluationTime(slot.endTime)}</td>
+                                <td>{slotRows.length || '—'}</td>
+                                <td>{sampleCount || '—'}</td>
+                                <td>{completedRows.length ? defectCount : '—'}</td>
+                                <td>{defectText || 'لا توجد عيوب'}</td>
+                                <td className={rejected ? 'is-rejected' : pending ? 'is-pending' : completedRows.length > 0 ? 'is-accepted' : ''}>
+                                  {rejected ? <span className="qms-rejected-circle">مرفوض</span> : result}
+                                </td>
+                                <td className="qms-evaluation-corrective">........................</td>
+                                <td>{evaluation ?? '—'}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </section>
+                  ));
+                })()}
+              </div>
+              <div className="qms-hourly-evaluation-totals">
+                <div className="qms-hourly-evaluation-equation-title">
+                  <strong>معادلة التقييم</strong>
+                  <small>تعتمد النتيجة على نسبة العيوب وعدد السحبات المرفوضة</small>
+                </div>
+                <div className="qms-hourly-evaluation-equation-grid">
+                  {(() => {
+                    const evaluations: number[] = [];
+                    const productNames = [...new Set(document.lineRows.map((row) => row.productName).filter(Boolean))];
+                    const products = productNames.length > 0 ? productNames : ['غير محدد'];
+                    products.forEach((productName) => {
+                      printSlots.forEach((slot) => {
+                        const rows = document.lineRows.filter((row) =>
+                          row.slotKey === slot.slotKey
+                          && (productName === 'غير محدد' ? !row.productName : row.productName === productName),
+                        );
+                        const completed = rows.filter((row) => row.status === 'completed');
+                        if (completed.length === 0) return;
+                        const rejected = completed.some((row) => row.palletRejected);
+                        const defectCount = rows.reduce((sum, row) => sum + Number(row.defectCount || 0), 0);
+                        evaluations.push(rejected
+                          ? 0
+                          : defectCount === 0
+                            ? 5
+                            : defectCount <= evaluationScale.goodMax
+                              ? 4
+                              : defectCount <= evaluationScale.fairMax
+                                ? 3
+                                : defectCount <= evaluationScale.poorMax
+                                  ? 2
+                                  : 1);
+                      });
+                    });
+                    const average = evaluations.length > 0
+                      ? evaluations.reduce((sum, value) => sum + value, 0) / evaluations.length
+                      : null;
+                    return (
+                      <>
+                        <span><small>التقييم العام</small><strong>{average == null ? '—' : average.toFixed(2)}</strong></span>
+                      </>
+                    );
+                  })()}
+                  <span><small>نسبة العيوب</small><strong>{document.totalSamples > 0 ? `${((document.totalDefects / document.totalSamples) * 100).toFixed(2)}%` : '0.00%'}</strong></span>
+                  <span><small>العيوب المسجلة</small><strong>{document.totalDefects}</strong></span>
+                  <span><small>إجمالي العينات</small><strong>{document.totalSamples}</strong></span>
+                  <span><small>السحبات المقبولة</small><strong>{document.totalAccepted}</strong></span>
+                  <span><small>السحبات المرفوضة</small><strong>{document.totalRejected}</strong></span>
+                </div>
+              </div>
+              <footer className="qms-hourly-evaluation-signatures">
+                {evaluationSignatures.map((signature, index) => (
+                  <div key={`${signature.title}-${index}`}>
+                    <span>{signature.title || 'توقيع'}</span>
+                    <b>{signature.name || '........................'}</b>
+                  </div>
+                ))}
+              </footer>
+            </section>
+          ))}
+        </div>
+      </QmsPage>
+    );
+  }
 
   return (
     <QmsPage

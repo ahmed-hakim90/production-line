@@ -28,6 +28,7 @@ export const QUALITY_ROUTES: AppRouteDef[] = [
   { path: '/quality/hourly-samples', permission: 'quality.samples.view', component: QualityHourlySamples },
   { path: '/quality/line-samples', permission: 'quality.samples.view', component: QualityLineSamples },
   { path: '/quality/summaries', permission: 'quality.reports.view', component: QualitySummaries },
+  { path: '/quality/hourly-evaluation', permission: 'quality.reports.view', component: QualityLineSamples },
   { path: '/quality/flowchart', permission: 'quality.reports.view', component: QualityFlowchart },
   { path: '/quality/scrap', permission: 'quality.scrap.view', component: QualityScrap },
   { path: '/quality/second-sort', permission: 'quality.secondSort.view', component: QualitySecondSort },

@@ -629,6 +629,7 @@ export const MENU_CONFIG: MenuGroup[] = [
       { key: 'quality-hourly', label: 'عينات بالساعة', icon: 'schedule', path: '/quality/hourly-samples', permission: 'quality.samples.view' },
       { key: 'quality-line-samples', label: 'سحب عينات الخطوط', icon: 'rule', path: '/quality/line-samples', permission: 'quality.samples.view' },
       { key: 'quality-summaries', label: 'ملخصات الجودة', icon: 'monitoring', path: '/quality/summaries', permission: 'quality.reports.view' },
+      { key: 'quality-daily-line-summary', label: 'ملخص الخطوط اليومي', icon: 'bar_chart', path: '/quality/hourly-evaluation', permission: 'quality.reports.view' },
       { key: 'quality-flowchart', label: 'مخطط الجودة', icon: 'account_tree', path: '/quality/flowchart', permission: 'quality.reports.view' },
       { key: 'quality-scrap', label: 'الهالك', icon: 'delete_sweep', path: '/quality/scrap', permission: 'quality.scrap.view' },
       { key: 'quality-second-sort', label: 'الفرز الثاني', icon: 'fact_check', path: '/quality/second-sort', permission: 'quality.secondSort.view' },

@@ -254,6 +254,271 @@
 .qms-hourly-pull-summary-metrics .is-accepted strong { color: #166534; }
 .qms-hourly-pull-summary-metrics .is-rejected strong { color: #991b1b; }
 .qms-hourly-pull-summary-section { display: grid; gap: 10px; margin-top: 18px; }
+.qms-hourly-evaluation-document {
+  width: 100%;
+  max-width: 1080px;
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid #dbe3ef;
+  border-radius: 12px;
+  background: #fff;
+  color: #1e293b;
+  padding: 18px;
+  direction: rtl;
+}
+.qms-hourly-evaluation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 5px solid #c8102e;
+  border-bottom: 2px solid #c8102e;
+  padding: 12px 4px 10px;
+}
+.qms-hourly-evaluation-header > div:first-child {
+  display: grid;
+  gap: 3px;
+  color: #c8102e;
+}
+.qms-hourly-evaluation-header > div:first-child strong { font-size: 1.05rem; }
+.qms-hourly-evaluation-header > div:first-child span { color: #64748b; font-size: 0.72rem; }
+.qms-hourly-evaluation-brand { display: grid; justify-items: end; line-height: 1; }
+.qms-hourly-evaluation-brand b { color: #c8102e; font-size: 1.4rem; }
+.qms-hourly-evaluation-brand span { margin-top: 3px; color: #c8102e; font-size: 0.72rem; font-weight: 800; }
+.qms-hourly-evaluation-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  margin: 10px 0;
+  background: #f8fafc;
+}
+.qms-hourly-evaluation-meta span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 12px;
+}
+.qms-hourly-evaluation-meta span + span { border-right: 1px solid #dbe3ef; }
+.qms-hourly-evaluation-meta small { color: #64748b; }
+.qms-hourly-evaluation-meta strong { font-size: 0.82rem; }
+.qms-hourly-evaluation-table-wrap { overflow-x: auto; }
+.qms-hourly-evaluation-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  border: 1px solid #dbe3ef;
+  font-size: 0.68rem;
+}
+.qms-hourly-evaluation-table th,
+.qms-hourly-evaluation-table td {
+  border: 1px solid #dbe3ef;
+  padding: 7px 5px;
+  text-align: center;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.qms-hourly-evaluation-table th {
+  background: #f1f5f9;
+  color: #334155;
+  font-weight: 800;
+}
+.qms-hourly-evaluation-table td.is-accepted { background: #f0fdf4; color: #166534; font-weight: 800; }
+.qms-hourly-evaluation-table td.is-rejected { background: #fff1f2; color: #991b1b; font-weight: 800; }
+.qms-hourly-evaluation-table td.is-pending { background: #fffbeb; color: #92400e; font-weight: 800; }
+.qms-hourly-evaluation-empty {
+  margin: 0;
+  border: 1px solid #dbe3ef;
+  border-top: 0;
+  padding: 14px;
+  text-align: center;
+  color: #64748b;
+}
+.qms-hourly-evaluation-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  margin-top: 10px;
+  background: #f8fafc;
+}
+.qms-hourly-evaluation-totals span {
+  display: grid;
+  gap: 3px;
+  min-height: 54px;
+  place-content: center;
+  text-align: center;
+}
+.qms-hourly-evaluation-totals span + span { border-right: 1px solid #dbe3ef; }
+.qms-hourly-evaluation-totals small { color: #64748b; }
+.qms-hourly-evaluation-totals strong { color: #c8102e; }
+.qms-hourly-evaluation-totals {
+  grid-template-columns: 1fr;
+  gap: 0;
+  background: #fff;
+  text-align: start;
+}
+.qms-hourly-evaluation-equation-title {
+  display: grid;
+  gap: 2px;
+  border-bottom: 1px solid #dbe3ef;
+  padding: 7px 10px;
+  background: #f8fafc;
+}
+.qms-hourly-evaluation-equation-title strong { color: #334155; }
+.qms-hourly-evaluation-equation-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.qms-hourly-evaluation-equation-grid span {
+  display: grid;
+  gap: 3px;
+  min-height: 48px;
+  place-content: center;
+  text-align: center;
+}
+.qms-hourly-evaluation-equation-grid span + span { border-right: 1px solid #dbe3ef; }
+.qms-evaluation-corrective {
+  min-width: 120px;
+  color: #94a3b8;
+  letter-spacing: 1px;
+  font-size: 0.7rem;
+}
+.qms-hourly-evaluation-product-tables {
+  display: grid;
+  gap: 5px;
+  margin-top: 6px;
+}
+.qms-hourly-evaluation-product-table {
+  display: grid;
+  gap: 3px;
+  break-inside: avoid;
+}
+.qms-hourly-evaluation-product-table h4 {
+  margin: 0;
+  border: 1px solid #cbd5e1;
+  border-bottom: 0;
+  background: #f8fafc;
+  padding: 4px 8px;
+  color: #334155;
+  font-size: 0.72rem;
+  text-align: start;
+}
+.qms-hourly-evaluation-product-table .qms-hourly-evaluation-table th,
+.qms-hourly-evaluation-product-table .qms-hourly-evaluation-table td {
+  padding: 3px 4px;
+  line-height: 1.25;
+}
+.qms-rejected-circle {
+  display: inline-grid;
+  place-items: center;
+  min-width: 58px;
+  min-height: 24px;
+  border: 2px solid #dc2626;
+  border-radius: 999px;
+  color: #991b1b;
+  font-weight: 900;
+  background: #fff;
+}
+.qms-hourly-evaluation-signatures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 18px;
+  text-align: center;
+}
+.qms-hourly-evaluation-signatures div { display: grid; gap: 24px; }
+.qms-hourly-evaluation-signatures span { font-weight: 800; }
+.qms-hourly-evaluation-signatures b { color: #94a3b8; }
+.qms-hourly-evaluation-document.is-exporting-hour { border: 0; border-radius: 0; }
+.qms-hourly-evaluation-pages {
+  display: grid;
+  gap: 18px;
+  width: 100%;
+}
+.qms-hourly-evaluation-pages .qms-hourly-evaluation-document {
+  width: 100%;
+  max-width: none;
+}
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 0;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .qms-hourly-evaluation-document,
+  .qms-hourly-evaluation-document * {
+    visibility: visible !important;
+  }
+  .qms-hourly-evaluation-document {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    max-width: none;
+    min-height: 190mm;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: 2mm 4mm;
+    box-shadow: none;
+  }
+  .qms-hourly-evaluation-table {
+    font-size: 8pt;
+  }
+  .qms-hourly-evaluation-table th,
+  .qms-hourly-evaluation-table td {
+    padding: 5px 4px;
+  }
+  .qms-hourly-evaluation-header {
+    padding: 5px 4px 4px;
+  }
+  .qms-hourly-evaluation-meta {
+    margin: 4px 0;
+  }
+  .qms-hourly-evaluation-meta span {
+    min-height: 34px;
+    padding: 5px 8px;
+  }
+  .qms-hourly-evaluation-product-tables {
+    gap: 3px;
+  }
+  .qms-hourly-evaluation-product-table h4 {
+    padding: 3px 6px;
+  }
+  .qms-hourly-evaluation-product-table .qms-hourly-evaluation-table th,
+  .qms-hourly-evaluation-product-table .qms-hourly-evaluation-table td {
+    padding: 2px 3px;
+    line-height: 1.1;
+  }
+  .qms-hourly-evaluation-header {
+    break-inside: avoid;
+  }
+  .qms-hourly-evaluation-signatures,
+  .qms-hourly-evaluation-totals {
+    break-inside: avoid;
+  }
+  .qms-hourly-evaluation-pages {
+    display: block;
+  }
+  .qms-hourly-evaluation-pages .qms-hourly-evaluation-document {
+    position: relative;
+    width: 277mm;
+    min-height: 194mm;
+    break-after: page;
+    page-break-after: always;
+  }
+  .qms-hourly-evaluation-pages .qms-hourly-evaluation-document:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
 .qms-hourly-line-summaries { display: grid; gap: 6px; margin-top: 8px; }
 .qms-hourly-line-summary { position: relative; display: grid; grid-template-columns: minmax(150px, 0.65fr) minmax(220px, 1fr) minmax(220px, 0.95fr) minmax(220px, 1.25fr); gap: 10px; align-items: center; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; padding: 8px 10px 9px; }
 .qms-hourly-line-summary.is-rejected { border: 1px solid #dc2626; background: #fff1f2; box-shadow: inset 3px 0 0 #dc2626; }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { buildDailyInspectionSummary } from '../modules/quality/domain/dailyInspectionSummary.ts';
 import type { QualityLinePull } from '../modules/quality/model.ts';
 
@@ -66,5 +67,24 @@ assert.equal(summary.byInspector.find((row) => row.key === 'inspector-1')?.sampl
 assert.equal(summary.byInspector.find((row) => row.key === 'inspector-2')?.samples, 3);
 assert.equal(summary.byInspector.find((row) => row.key === 'inspector-1')?.defects, 1);
 assert.equal(summary.byInspector.find((row) => row.key === 'inspector-2')?.defects, 1);
+
+const menu = readFileSync(new URL('../config/menu.config.ts', import.meta.url), 'utf8');
+const routes = readFileSync(new URL('../modules/quality/routes/index.ts', import.meta.url), 'utf8');
+const lineSamples = readFileSync(new URL('../modules/quality/pages/QualityLineSamples.tsx', import.meta.url), 'utf8');
+assert.match(menu, /quality-daily-line-summary/);
+assert.match(menu, /ملخص الخطوط اليومي/);
+assert.match(menu, /\/quality\/hourly-evaluation/);
+assert.match(routes, /path: '\/quality\/hourly-evaluation'.*component: QualityLineSamples/);
+assert.match(lineSamples, /qms-hourly-evaluation-document/);
+assert.match(lineSamples, /نماذج تقييم جودة الخطوط اليومية/);
+assert.match(lineSamples, /طباعة A4 بالعرض/);
+assert.match(lineSamples, /جميع الخطوط/);
+assert.match(lineSamples, /عدد العيوب/);
+assert.match(lineSamples, /الخط \/ المنتج/);
+assert.match(lineSamples, /معادلة التقييم والتوقيعات/);
+assert.match(lineSamples, /حذف التوقيع/);
+assert.match(lineSamples, /qms-hourly-evaluation-product-table/);
+assert.match(lineSamples, /qms-rejected-circle/);
+assert.match(lineSamples, /formatEvaluationTime/);
 
 console.log('quality daily inspection summary checks passed');
