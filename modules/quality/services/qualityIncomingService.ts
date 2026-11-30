@@ -94,16 +94,47 @@ export const qualityCartonService = {
 
   async importRows(rows: CartonReceiptInput[]): Promise<number> {
     assertQualityPermission('quality.incoming.manage');
-    const dates = [...new Set(rows.map((row) => row.receivedDate))];
-    const existing = (await Promise.all(dates.map((date) => cartonDay(date)))).flat();
-    const prepared = prepareCartonImport(rows, existing);
+    if (rows.length === 0) return 0;
+    if (rows.length > 400) throw new Error('الحد الأقصى للاستيراد في المرة الواحدة هو 400 إذن تسليم');
+    const receipts = rows.map((row) => normalizeCartonReceipt({
+      ...row,
+      supplier: normalizeNamedCatalogLabel(row.supplier, 'اكتب اسم المورد.', 150),
+    }));
+    const tenantId = activeTenantId();
+    const dates = [...new Set(receipts.map((row) => row.receivedDate))];
+    const [suppliers, existingByDate] = await Promise.all([
+      listByTenant<QualityNamedReason>(QMS_COLLECTIONS.CARTON_SUPPLIERS, tenantId),
+      Promise.all(dates.map((date) => cartonDay(date))),
+    ]);
+    const existing = existingByDate.flat();
+    const prepared = prepareCartonImport(receipts, existing);
     if (prepared.length === 0) return 0;
     if (!db) throw new Error('خدمة البيانات غير متاحة.');
-    const batch = writeBatch(db);
+    const knownSupplierKeys = new Set(suppliers.map((supplier) => supplier.nameKey || namedCatalogKey(supplier.name)));
+    const missingSuppliers = new Map<string, string>();
+    receipts.forEach((receipt) => {
+      const nameKey = namedCatalogKey(receipt.supplier);
+      if (!knownSupplierKeys.has(nameKey)) missingSuppliers.set(nameKey, receipt.supplier);
+    });
     const actor = currentQualityActor();
+    const receiptBatch = writeBatch(db);
+    const sharedBatch = prepared.length + missingSuppliers.size <= 500;
+    const supplierBatch = sharedBatch ? receiptBatch : writeBatch(db);
+    missingSuppliers.forEach((name, nameKey) => {
+      supplierBatch.set(doc(qmsCollection(QMS_COLLECTIONS.CARTON_SUPPLIERS)), stampTenant({
+        name,
+        nameKey,
+        createdAt: serverTimestamp(),
+        createdByUid: actor.uid,
+        createdByName: actor.name,
+        updatedAt: serverTimestamp(),
+        updatedByUid: actor.uid,
+        updatedByName: actor.name,
+      }));
+    });
     prepared.forEach((row) => {
       const ref = doc(qmsCollection(QMS_COLLECTIONS.CARTON_RECEIPTS));
-      batch.set(ref, stampTenant({
+      receiptBatch.set(ref, stampTenant({
         moduleSource: 'qms',
         ...row,
         createdAt: serverTimestamp(),
@@ -114,7 +145,14 @@ export const qualityCartonService = {
         updatedByName: actor.name,
       }));
     });
-    await batch.commit();
+    if (!sharedBatch && missingSuppliers.size > 0) await supplierBatch.commit();
+    await receiptBatch.commit();
+    if (missingSuppliers.size > 0) {
+      await auditQuality('QUALITY_INCOMING_CATALOG', 'إضافة موردين من استيراد وارد الكراتين', {
+        count: missingSuppliers.size,
+        names: [...missingSuppliers.values()],
+      });
+    }
     await auditQuality('QUALITY_INCOMING_RECEIPT', 'استيراد وارد كراتين', { count: prepared.length });
     return prepared.length;
   },
@@ -125,6 +163,30 @@ export const qualityCartonService = {
     await deleteDoc(qmsDoc(QMS_COLLECTIONS.CARTON_RECEIPTS, id));
     await syncShipmentGroup(current.receivedDate, current.supplier, current.shipmentNumber);
     await auditQuality('QUALITY_INCOMING_RECEIPT', 'حذف وارد كراتين', { receiptId: id });
+  },
+
+  async removeMany(ids: string[]): Promise<number> {
+    assertQualityPermission('quality.records.delete');
+    const uniqueIds = [...new Set(ids)];
+    if (uniqueIds.length === 0) return 0;
+    if (uniqueIds.length > 400) throw new Error('الحد الأقصى للحذف الجماعي هو 400 إذن تسليم.');
+    if (!db) throw new Error('خدمة البيانات غير متاحة.');
+    const rows = await Promise.all(uniqueIds.map((id) =>
+      readQualityDoc<QualityCartonReceipt>(QMS_COLLECTIONS.CARTON_RECEIPTS, id),
+    ));
+    const batch = writeBatch(db);
+    uniqueIds.forEach((id) => batch.delete(qmsDoc(QMS_COLLECTIONS.CARTON_RECEIPTS, id)));
+    await batch.commit();
+    const shipmentGroups = new Map<string, Pick<QualityCartonReceipt, 'receivedDate' | 'supplier' | 'shipmentNumber'>>();
+    rows.forEach((row) => {
+      if (!row.shipmentNumber) return;
+      shipmentGroups.set(`${row.receivedDate}\u0000${row.supplier}\u0000${row.shipmentNumber}`, row);
+    });
+    await Promise.all([...shipmentGroups.values()].map((group) =>
+      syncShipmentGroup(group.receivedDate, group.supplier, group.shipmentNumber),
+    ));
+    await auditQuality('QUALITY_INCOMING_RECEIPT', 'حذف أذون وارد كراتين جماعي', { count: uniqueIds.length });
+    return uniqueIds.length;
   },
 };
 
@@ -218,6 +280,20 @@ export const qualityPlasticService = {
     await readQualityDoc(QMS_COLLECTIONS.PLASTIC_RECEIPTS, id);
     await deleteDoc(qmsDoc(QMS_COLLECTIONS.PLASTIC_RECEIPTS, id));
     await auditQuality('QUALITY_INCOMING_RECEIPT', 'حذف وارد بلاستيك', { receiptId: id });
+  },
+
+  async removeMany(ids: string[]): Promise<number> {
+    assertQualityPermission('quality.records.delete');
+    const uniqueIds = [...new Set(ids)];
+    if (uniqueIds.length === 0) return 0;
+    if (uniqueIds.length > 400) throw new Error('الحد الأقصى للحذف الجماعي هو 400 سجل بلاستيك.');
+    if (!db) throw new Error('خدمة البيانات غير متاحة.');
+    await Promise.all(uniqueIds.map((id) => readQualityDoc<QualityPlasticReceipt>(QMS_COLLECTIONS.PLASTIC_RECEIPTS, id)));
+    const batch = writeBatch(db);
+    uniqueIds.forEach((id) => batch.delete(qmsDoc(QMS_COLLECTIONS.PLASTIC_RECEIPTS, id)));
+    await batch.commit();
+    await auditQuality('QUALITY_INCOMING_RECEIPT', 'حذف سجلات وارد البلاستيك جماعي', { count: uniqueIds.length });
+    return uniqueIds.length;
   },
 };
 

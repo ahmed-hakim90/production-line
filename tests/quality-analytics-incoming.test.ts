@@ -7,8 +7,10 @@ import {
   excelSerialToIsoDate,
   normalizeCartonReceipt,
   normalizePlasticReceipt,
+  parseIncomingDateRange,
   plasticRowsFromSheet,
   prepareCartonImport,
+  sortIncomingByDate,
   summarizeCartons,
 } from '../modules/quality/domain/incomingReceipt';
 const base = {
@@ -66,6 +68,15 @@ assert.equal(hourlyScrapQuantity(periods), 4);
 assert.throws(() => normalizeHourlyScrapPeriods([]), /فترة/);
 
 assert.equal(excelSerialToIsoDate(25569), '1970-01-01');
+assert.equal(excelSerialToIsoDate('30/11/2026'), '2026-11-30');
+assert.equal(excelSerialToIsoDate('22/112026'), '2026-11-22');
+assert.equal(excelSerialToIsoDate('2026-11-30T00:00:00'), '2026-11-30');
+assert.equal(excelSerialToIsoDate('2026/11/30'), '2026-11-30');
+assert.equal(excelSerialToIsoDate('11/30/2026'), '2026-11-30');
+assert.throws(() => excelSerialToIsoDate('31/02/2026'), /غير صالح/);
+assert.deepEqual(parseIncomingDateRange('2026-10-01', '2026-12-01'), { from: '2026-10-01', to: '2026-12-01' });
+assert.equal(parseIncomingDateRange('2026-02-30', '2026-03-01'), null);
+assert.equal(parseIncomingDateRange('2026-11-30', '2026-11-01'), null);
 assert.throws(() => normalizeCartonReceipt({
   supplier: 'مورد',
   receivedDate: '2026-10-01',
@@ -85,13 +96,32 @@ const imported = cartonRowsFromSheet([{
   'المقبول': 3,
   'المرفوض': 1,
 }]);
+const importedTextDate = cartonRowsFromSheet([
+  {
+    'المورد': 'مورد',
+    'تاريخ الاستلام': '22/112026',
+    'رقم الشحنة': 'S2',
+    'إجمالي الكمية': 10,
+    'رقم إذن التسليم': 'N3',
+    'إجمالي الأصناف': 4,
+    'المقبول': 3,
+    'المرفوض': 1,
+  },
+  { 'المورد': '', 'تاريخ الاستلام': '', 'إجمالي الكمية': '' },
+]);
+assert.equal(importedTextDate.length, 1);
+assert.equal(importedTextDate[0]?.receivedDate, '2026-11-22');
 const prepared = prepareCartonImport([
   ...imported,
   { ...imported[0], deliveryNoteNumber: 'N2' },
 ], []);
 assert.equal(prepared[0]?.shipmentCount, 1);
 assert.equal(prepared[1]?.shipmentCount, 0);
-assert.throws(() => prepareCartonImport([imported[0], imported[0]], []), /مكرر/);
+assert.throws(() => prepareCartonImport([imported[0], imported[0]], []), /مكرر داخل ملف الإكسل/);
+assert.throws(() => prepareCartonImport([imported[0]], [imported[0]]), /مسجل مسبقًا/);
+const datedReceipts = [{ receivedDate: '2026-10-03' }, { receivedDate: '2026-10-01' }, { receivedDate: '2026-10-02' }];
+assert.deepEqual(sortIncomingByDate(datedReceipts, 'asc').map((row) => row.receivedDate), ['2026-10-01', '2026-10-02', '2026-10-03']);
+assert.deepEqual(sortIncomingByDate(datedReceipts, 'desc').map((row) => row.receivedDate), ['2026-10-03', '2026-10-02', '2026-10-01']);
 
 assert.throws(() => normalizePlasticReceipt({
   supplier: 'مورد',
@@ -117,7 +147,7 @@ assert.equal(normalizePlasticReceipt({
 const plastic = plasticRowsFromSheet([{
   'التاريخ': '2026-10-02',
   'اسم المورد': 'مورد',
-  'اسم الصنف': 'غطاء',
+  'اسم المنتج': '  غطاء  ',
   'الكمية': 3,
   'العينات المفحوصة': 2,
   'العينات المرفوضة': 1,
@@ -128,6 +158,34 @@ const plastic = plasticRowsFromSheet([{
   reasons: [{ id: 'reason', name: 'Flash / Burrs', isActive: true }],
 });
 assert.equal(plastic[0]?.reasonIds[0], 'reason');
+assert.equal(plastic[0]?.productName, 'غطاء');
+assert.equal(plasticRowsFromSheet([
+  { 'اسم المنتج': '', 'اسم المورد': '' },
+  {
+    'التاريخ': '2026-10-02',
+    'اسم المورد': 'مورد',
+    'اسم المنتج': 'غطاء',
+    'الكمية': 3,
+    'العينات المفحوصة': 2,
+    'العينات المرفوضة': 0,
+    'القرار النهائي': 'مقبول',
+  },
+], {
+  items: [{ id: 'item', name: 'غطاء', isActive: true }],
+  reasons: [],
+}).length, 1);
+assert.throws(() => plasticRowsFromSheet([{
+  'التاريخ': '2026-10-02',
+  'اسم المورد': 'مورد',
+  'اسم المنتج': 'غطاء جديد',
+  'الكمية': 3,
+  'العينات المفحوصة': 2,
+  'العينات المرفوضة': 0,
+  'القرار النهائي': 'مقبول',
+}], {
+  items: [{ id: 'item', name: 'غطاء', isActive: true }],
+  reasons: [],
+}), /الصنف «غطاء جديد» غير موجود أو موقوف/);
 assert.equal(summarizeCartons(prepared).shipments, 1);
 assert.equal(rejectionReasonRows([{ lineName: 'خط', productName: 'منتج', defects: [{ reasonLabel: 'خدش', count: 2 }] }])[0]?.defects, 2);
 assert.equal(inspectorPerformanceRows([{ inspectorName: 'مراقب', inspectedQuantity: 10, rejectedQuantity: 1, palletDecision: 'مقبول' }])[0]?.rate, 10);

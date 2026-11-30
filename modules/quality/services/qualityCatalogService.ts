@@ -103,11 +103,17 @@ function nameCatalog(spec: CatalogSpec) {
       if (ids.length === 0) return 0;
       if (ids.length > 400) throw new Error('الحد الأقصى للحذف الجماعي هو 400 عنصر.');
       const uniqueIds = [...new Set(ids)];
-      await Promise.all(uniqueIds.map((id) => readQualityDoc<QualityNamedReason>(spec.collectionName, id)));
+      const currentRows = await Promise.all(uniqueIds.map((id) =>
+        readQualityDoc<QualityNamedReason>(spec.collectionName, id),
+      ));
       if (!db) throw new Error('خدمة البيانات غير متاحة.');
       const batch = writeBatch(db);
       uniqueIds.forEach((id) => batch.delete(qmsDoc(spec.collectionName, id)));
       await batch.commit();
+      await auditQuality(spec.auditAction, `${spec.auditLabel}: حذف جماعي`, {
+        count: uniqueIds.length,
+        names: currentRows.map((row) => row.name),
+      });
       return uniqueIds.length;
     },
 
