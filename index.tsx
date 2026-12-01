@@ -7,7 +7,7 @@ import './src/i18n';
 import App from './App';
 import { queryClient } from './lib/queryClient';
 import { ensureFreshClientWithoutPwaCache } from './src/purgeLegacyPwaCaches';
-
+// jjl
 async function bootstrap() {
   await ensureFreshClientWithoutPwaCache();
 
