@@ -7,6 +7,7 @@
   font-family: var(--font-family-base, 'Cairo', 'Noto Sans Arabic', sans-serif);
   box-sizing: border-box;
 }
+/* تلات */
 
 /* Design tokens live in src/index.css (:root). Chart palette + radii are defined there. */
 
@@ -30,6 +31,8 @@ body {
   outline: 2px solid rgb(var(--color-primary) / 0.55);
   outline-offset: 2px;
 }
+
+
 
 /* ── Scrollbar ──────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 5px; height: 5px; }

@@ -1190,7 +1190,17 @@ export const QualityLineSamples: React.FC = () => {
       </section>
 
       <section className="qms-card qms-sticky-sector-switch">
-        <h2 className="qms-title">القسم</h2>
+        <div className="qms-sector-switch-heading">
+          <h2 className="qms-title">القسم</h2>
+          {canCreatePull ? (
+            <button type="button" className="qms-btn qms-btn-primary qms-action-link" onClick={() => {
+              document.getElementById('qms-pull-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}>
+              <ClipboardPlus size={16} aria-hidden="true" />
+              تسجيل السحبة
+            </button>
+          ) : null}
+        </div>
         <SectorSwitch value={sector} onChange={(value) => {
           setSector(value);
           setProductionTagId('');
@@ -1225,6 +1235,7 @@ export const QualityLineSamples: React.FC = () => {
       </section>
 
       <section
+        id="qms-pull-form"
         className="qms-card qms-pull-form"
         onKeyDown={(event) => {
           if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
