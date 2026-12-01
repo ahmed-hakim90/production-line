@@ -1238,10 +1238,12 @@ export const QualityLineSamples: React.FC = () => {
         id="qms-pull-form"
         className="qms-card qms-pull-form"
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
-            event.preventDefault();
-            if (!saving && canCreatePull) void create();
-          }
+          const isControlShiftChord = (event.key === 'Shift' && event.ctrlKey)
+            || (event.key === 'Control' && event.shiftKey);
+          if (!isControlShiftChord || event.repeat || event.nativeEvent.isComposing) return;
+          if (event.target instanceof HTMLElement && event.target.closest('textarea, [contenteditable="true"]')) return;
+          event.preventDefault();
+          if (!saving && canCreatePull) void create();
         }}
       >
         <div className="qms-pull-form-heading">
@@ -1250,6 +1252,13 @@ export const QualityLineSamples: React.FC = () => {
             <h2 className="qms-title">تسجيل سحبة عينات جديدة</h2>
             <p className="qms-muted">اختَر بيانات التشغيل أولًا، ثم حدّد حجم العينة وسجّل السحبة.</p>
           </div>
+        </div>
+        <div className="qms-form-actions qms-form-actions--quick">
+          <button type="button" className="qms-btn qms-btn-primary" disabled={saving || !canCreatePull} onClick={() => void create()}>
+            <ClipboardPlus size={16} aria-hidden="true" />
+            تسجيل السحبة
+          </button>
+          <small className="qms-form-shortcut-hint">اختصار التسجيل: <kbd dir="ltr">Ctrl + Shift</kbd></small>
         </div>
         <div className="qms-pull-setup" aria-label="اكتمال بيانات السحبة">
           {pullSetupSteps.map((step, index) => (
@@ -1299,7 +1308,7 @@ export const QualityLineSamples: React.FC = () => {
                       }}
                       onBlur={() => void saveTagSampleCount(tag)}
                       onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
+                        if (event.key === 'Enter' && !event.shiftKey) {
                           event.preventDefault();
                           event.stopPropagation();
                           void saveTagSampleCount(tag);
@@ -1407,12 +1416,6 @@ export const QualityLineSamples: React.FC = () => {
           {additionalAssignedCount >= sampleCount ? (
             <p className="qms-error qms-inline-error">توزيع المراقبين الإضافيين يستهلك كامل السحبة؛ يجب ترك عينة للمراقب الأساسي.</p>
           ) : null}
-        </div>
-        <div className="qms-form-actions">
-          <button type="button" className="qms-btn qms-btn-primary" disabled={saving || !canCreatePull} onClick={() => void create()}>
-            <ClipboardPlus size={16} aria-hidden="true" />
-            تسجيل السحبة
-          </button>
         </div>
       </section>
 
@@ -1781,7 +1784,7 @@ export const QualityLineSamples: React.FC = () => {
                           ].filter((item) => Boolean(item.value))}
                         />
                       ) : null}
-                      <button type="button" className="qms-btn qms-btn-ghost" disabled={saving} onClick={addDefect}>إضافة العيب</button>
+                      <button type="button" className="qms-btn qms-btn-primary" disabled={saving} onClick={addDefect}>إضافة العيب</button>
                     </div>
                   ) : <p className="qms-muted">ليست لديك صلاحية تسجيل العيوب.</p>}
                   {can('quality.settings.manage') ? (
