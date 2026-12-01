@@ -61,6 +61,7 @@ import {
 } from '../services/firebase';
 import { getCurrentTenantId, getCurrentTenantIdOrNull, setCurrentTenant } from '../lib/currentTenant';
 import { resolveActivityPacks, type ActivityPackId } from '../lib/activityPacks';
+import { getLoginErrorMessage } from '../modules/auth/utils/loginError';
 import {
   clearCachedAppSession,
   readCachedAppSession,
@@ -1907,13 +1908,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     
       // Single bootstrap source of truth: onAuthChange -> initializeApp
       // Keep loading=true until initializeApp completes.
-    } catch (error: any) {
-      let msg = 'فشل تسجيل الدخول';
-      if (error?.code === 'auth/user-not-found' || error?.code === 'auth/wrong-password' || error?.code === 'auth/invalid-credential') {
-        msg = 'البريد الإلكتروني أو كلمة المرور غير صحيحة';
-      } else if (error?.code === 'auth/too-many-requests') {
-        msg = 'تم تجاوز عدد المحاولات. حاول لاحقاً.';
-      }
+    } catch (error: unknown) {
+      const msg = getLoginErrorMessage(error);
       set({ authError: msg, loading: false, isAuthenticated: false });
     }
   },

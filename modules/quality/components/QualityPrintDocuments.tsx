@@ -4,7 +4,6 @@ import { FactoryPrintTable } from '@/src/components/erp/FactoryPrintTable';
 import type { PrintTemplateSettings } from '@/types';
 import { resolvePrintAccentHex } from '@/utils/printTheme';
 import { resolvePrintDocumentConfig } from '@/utils/print/resolvePrintDocumentConfig';
-import type { FlowLineRank } from '../domain/flowchart';
 import type { QualityPallet, QualitySecondSortReport, QualitySecondSortReturn } from '../model';
 import {
   QUALITY_PRINT_EMPTY,
@@ -468,86 +467,6 @@ export const QualityPalletReportPrint = forwardRef<HTMLDivElement, {
           }))}
         />
       ) : null}
-    </QualityPrintFrame>
-  );
-});
-
-export const QualityFlowchartPrint = forwardRef<HTMLDivElement, {
-  from: string;
-  to: string;
-  reportedProductionUnits: number;
-  lotUnits: number;
-  inspected: number;
-  defects: number;
-  defectRate: number;
-  acceptedPallets: number;
-  rejectedPallets: number;
-  bestName: string;
-  worstName: string;
-  rankings: FlowLineRank[];
-  pareto: Array<{ reasonLabel: string; count: number }>;
-  printSettings?: PrintTemplateSettings;
-}>(function QualityFlowchartPrint(props, ref) {
-  return (
-    <QualityPrintFrame
-      ref={ref}
-      title="مخطط الجودة"
-      scope={formatQualityRange(props.from, props.to)}
-      printSettings={props.printSettings}
-      meta={[
-        { label: 'النطاق', value: formatQualityRange(props.from, props.to) },
-        { label: 'أفضل خط', value: props.bestName || '—' },
-        { label: 'أسوأ خط', value: props.worstName || '—' },
-      ]}
-      kpis={[
-        { label: 'إنتاج مسجل', value: formatQualityCount(props.reportedProductionUnits) },
-        { label: 'وحدات الدفعات', value: formatQualityCount(props.lotUnits) },
-        { label: 'عينات مفحوصة', value: formatQualityCount(props.inspected) },
-        { label: 'عيوب', value: formatQualityCount(props.defects) },
-        { label: 'معدل العيب', value: `${formatQualityCount(props.defectRate)}٪` },
-        { label: 'مقبول / مرفوض', value: `${formatQualityCount(props.acceptedPallets)} / ${formatQualityCount(props.rejectedPallets)}` },
-      ]}
-    >
-      <p>ترتيب الخطوط حسب معدل العيب من فحص البالتات وعينات الساعة. كمية البالتة لا تُجمع مع كمية الإنتاج المسجلة.</p>
-      {props.rankings.length === 0 ? <EmptyPrint message="لا توجد خطوط في نتيجة المخطط." /> : (
-        <FactoryPrintTable
-          printSettings={props.printSettings}
-          tableLayout="auto"
-          columns={[
-            { key: 'line', header: 'الخط' },
-            { key: 'product', header: 'المنتج' },
-            { key: 'samples', header: 'عينات' },
-            { key: 'defects', header: 'عيوب' },
-            { key: 'rate', header: 'المعدل' },
-            { key: 'top', header: 'أبرز عيب' },
-          ]}
-          rows={props.rankings.map((line) => ({
-            key: line.lineId,
-            cells: {
-              line: line.lineName,
-              product: line.productName,
-              samples: formatQualityCount(line.inspected),
-              defects: formatQualityCount(line.defects),
-              rate: `${formatQualityCount(line.defectRate)}٪`,
-              top: line.topDefect,
-            },
-          }))}
-        />
-      )}
-      {props.pareto.length === 0 ? <p>لا توجد عيوب مسجلة في النطاق.</p> : (
-        <FactoryPrintTable
-          printSettings={props.printSettings}
-          tableLayout="auto"
-          columns={[
-            { key: 'reason', header: 'سبب العيب' },
-            { key: 'count', header: 'العدد' },
-          ]}
-          rows={props.pareto.map((item) => ({
-            key: item.reasonLabel,
-            cells: { reason: item.reasonLabel, count: formatQualityCount(item.count) },
-          }))}
-        />
-      )}
     </QualityPrintFrame>
   );
 });

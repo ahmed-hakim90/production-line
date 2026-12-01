@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { CheckCircle2, ChevronDown, ClipboardList, Clock3, Download, PackageCheck, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ClipboardList, ClipboardPlus, Clock3, Download, PackageCheck, Settings2, XCircle } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { usePermission } from '@/utils/permissions';
 import { usePrintEngine } from '@/utils/printManager';
@@ -1147,18 +1147,20 @@ export const QualityLineSamples: React.FC = () => {
 
   return (
     <QmsPage
-      title="سحب عينات للخطوط"
+      title="سحب عينات الخطوط"
       subtitle="اختر وسم الخط والمنتج حسب القسم، ثم سجّل السحبة وابدأ الفحص."
       actions={
         <>
           {can('quality.settings.manage') ? (
             <button type="button" className="qms-btn qms-btn-dark qms-action-link" onClick={() => setStationDialogOpen(true)}>
-              ☷ إدارة محطات الفحص
+              <Settings2 size={16} aria-hidden="true" />
+              إدارة محطات الفحص
             </button>
           ) : null}
           {can('quality.settings.manage') ? (
             <button type="button" className="qms-btn qms-btn-primary qms-action-link" onClick={() => setSlotDialogOpen(true)}>
-              ◷ إدارة فترات السحب
+              <Clock3 size={16} aria-hidden="true" />
+              إدارة فترات السحب
             </button>
           ) : null}
         </>
@@ -1232,19 +1234,11 @@ export const QualityLineSamples: React.FC = () => {
         }}
       >
         <div className="qms-pull-form-heading">
-          <span className="qms-pull-form-mark" aria-hidden="true">＋</span>
+          <span className="qms-pull-form-mark" aria-hidden="true"><ClipboardPlus size={21} /></span>
           <div>
             <h2 className="qms-title">تسجيل سحبة عينات جديدة</h2>
             <p className="qms-muted">اختَر بيانات التشغيل أولًا، ثم حدّد حجم العينة وسجّل السحبة.</p>
           </div>
-          <button
-            type="button"
-            className="qms-btn qms-btn-primary qms-pull-save-top"
-            disabled={saving || !canCreatePull}
-            onClick={() => void create()}
-          >
-            ▣ تسجيل السحبة
-          </button>
         </div>
         <div className="qms-pull-setup" aria-label="اكتمال بيانات السحبة">
           {pullSetupSteps.map((step, index) => (
@@ -1329,11 +1323,6 @@ export const QualityLineSamples: React.FC = () => {
             </div>
           </div>
         </div>
-        <div className="qms-pull-save-near-selection">
-          <button type="button" className="qms-btn qms-btn-primary" disabled={saving || !canCreatePull} onClick={() => void create()}>
-            ▣ تسجيل السحبة
-          </button>
-        </div>
         <div className="qms-pull-form-grid">
           <label>
             <span className="qms-label">تاريخ السحب</span>
@@ -1410,7 +1399,8 @@ export const QualityLineSamples: React.FC = () => {
         </div>
         <div className="qms-form-actions">
           <button type="button" className="qms-btn qms-btn-primary" disabled={saving || !canCreatePull} onClick={() => void create()}>
-            ▣ تسجيل السحبة
+            <ClipboardPlus size={16} aria-hidden="true" />
+            تسجيل السحبة
           </button>
         </div>
       </section>
