@@ -6,6 +6,10 @@ Source behavior lives in `sokany-quality/Quality-System`. This checklist is the 
 
 Statuses: Implemented and locally tested; Deployed and live-verified; Blocked pending access or deployment; Not yet implemented. Older rows that say “verified” mean the live `sokany-eg` read-back already recorded below. They are not a new production deployment.
 
+Current navigation update (2026-12-01): the dedicated line analytics, pallet inspection, hourly sample, and flowchart pages have been retired. Their old URLs return to `/quality`; historical Firestore records are retained for existing reports and work-order checks. Quality now groups line work, scrap, and incoming quality separately.
+
+Incoming carton, plastic, and injection records show all records for the active tenant by default. Users can narrow the list to a selected month or a custom date range; clearing the period restores the all-records view.
+
 | Source feature | Target | Status |
 |---|---|---|
 | AQL Level II lookup and accept/reject math | `modules/quality/domain/aql.ts` | Implemented and verified. Unit test covers 120 → 20 / Ac 2 / Re 3. The live pallet of 70 used sample 13, accept 1, reject 2, and decision مقبول. |

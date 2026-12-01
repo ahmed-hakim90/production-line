@@ -12,13 +12,13 @@ export function QmsPage(props: { title: string; subtitle?: string; children: Rea
   return (
     <div className="qms-page">
       <div className="qms-band" />
-      <div className="qms-row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
-        <div>
+      <header className="qms-page-header">
+        <div className="qms-page-heading">
           <h1 className="qms-title">{props.title}</h1>
           {props.subtitle ? <p className="qms-muted">{props.subtitle}</p> : null}
         </div>
-        <div className="qms-row">{props.actions}</div>
-      </div>
+        {props.actions ? <div className="qms-page-actions">{props.actions}</div> : null}
+      </header>
       {props.children}
     </div>
   );
@@ -89,7 +89,7 @@ export function SectorSwitch(props: { value: QualitySector | 'all'; onChange: (v
   const options: Array<QualitySector | 'all'> = ['all', 'home', 'seria'];
   const labels: Record<string, string> = { all: 'المصنع بالكامل', home: 'الأجهزة المنزلية', seria: 'قسم السريا' };
   return (
-    <div className="qms-row">
+    <div className="qms-row" role="group" aria-label="تصفية الجودة حسب القطاع">
       {options.map((option) => (
         <button
           key={option}
@@ -113,7 +113,7 @@ export function MasterSelect(props: {
   emptyMessage?: string;
 }) {
   return (
-    <label style={{ minWidth: 220, flex: 1 }}>
+    <label className="qms-master-select">
       <span className="qms-label">{props.label}</span>
       <SearchableSelect
         value={props.value}

@@ -132,5 +132,6 @@ Anti-patterns: page-to-page coupling, duplicating stock logic inside repair UI, 
 | Customer portal (public chrome, PIN) | `/portal/:tenantSlug` (`?code=` prefills customer code) |
 | Public repair track | `/track/:tenantSlug` |
 | Public estimate approval | `/track/:tenantSlug/approve` |
-| Quality analytics, reports, cartons, plastic | `/quality/dashboard`, `/quality/line-analytics`, `/quality/reports`, `/quality/incoming/cartons`, `/quality/incoming/plastic` |
+| Quality — line sampling, scrap, incoming | `/quality/line-samples`, `/quality/scrap`, `/quality/incoming/cartons`, `/quality/incoming/plastic`, `/quality/injection`; sidebar subsections: جودة الخطوط, جودة الهالك, جودة الوارد |
+| Retired quality pages | `/quality/line-analytics`, `/quality/pallets`, `/quality/hourly-samples`, `/quality/flowchart` → `/quality`; historical Firestore records remain available to the consolidated dashboard, existing reports, and work-order checks |
 | Shared ops list chrome | `ModuleOpsPageShell` / `DomainHomeShell` in `modules/dashboards/components` |

@@ -30,9 +30,10 @@ export const QualityCartons: React.FC = () => {
   const { can } = usePermission();
   const [searchParams, setSearchParams] = useSearchParams();
   const today = localDateIso();
-  const initialRange = parseIncomingDateRange(searchParams.get('from'), searchParams.get('to')) || monthBounds(today.slice(0, 7));
-  const [dateFrom, setDateFrom] = useState(initialRange.from);
-  const [dateTo, setDateTo] = useState(initialRange.to);
+  const initialRange = parseIncomingDateRange(searchParams.get('from'), searchParams.get('to'));
+  const [dateFrom, setDateFrom] = useState(initialRange?.from || '');
+  const [dateTo, setDateTo] = useState(initialRange?.to || '');
+  const [selectedMonth, setSelectedMonth] = useState('');
   const [appliedRange, setAppliedRange] = useState(initialRange);
   const [dateOrder, setDateOrder] = useState<'asc' | 'desc'>('desc');
   const [supplierFilter, setSupplierFilter] = useState('');
@@ -48,13 +49,24 @@ export const QualityCartons: React.FC = () => {
   const canManage = can('quality.incoming.manage');
   const canDelete = can('quality.records.delete');
   const dateRangeValid = Boolean(dateFrom && dateTo && dateFrom <= dateTo);
-  const dateRangeChanged = dateFrom !== appliedRange.from || dateTo !== appliedRange.to;
-  const updateAppliedRange = (range: { from: string; to: string }) => {
-    setAppliedRange((current) => current.from === range.from && current.to === range.to ? current : range);
+  const dateRangeChanged = dateRangeValid
+    && (!appliedRange || dateFrom !== appliedRange.from || dateTo !== appliedRange.to);
+  const updateAppliedRange = (range: { from: string; to: string } | null) => {
+    setAppliedRange(range);
+    if (!range) {
+      setDateFrom('');
+      setDateTo('');
+      setSelectedMonth('');
+    }
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      next.set('from', range.from);
-      next.set('to', range.to);
+      if (range) {
+        next.set('from', range.from);
+        next.set('to', range.to);
+      } else {
+        next.delete('from');
+        next.delete('to');
+      }
       return next;
     }, { replace: true });
   };
@@ -63,7 +75,7 @@ export const QualityCartons: React.FC = () => {
     setLoading(true);
     try {
       const [receipts, names] = await Promise.all([
-        qualityCartonService.listRange(range.from, range.to),
+        range ? qualityCartonService.listRange(range.from, range.to) : qualityCartonService.listAll(),
         qualityCartonSupplierService.list(),
       ]);
       setRows(receipts);
@@ -150,8 +162,17 @@ export const QualityCartons: React.FC = () => {
   return (
     <QmsPage title="وارد الكراتين" subtitle="إذن التسليم لا يتكرر لنفس المورد والتاريخ. أول استلام لشحنة في اليوم يُحسب شحنة واحدة، والتكرار داخل نفس الشحنة لا يُضاعف العدد.">
       <div className="qms-carton-toolbar">
-        <label><span className="qms-label">من تاريخ</span><input className="qms-input" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
-        <label><span className="qms-label">إلى تاريخ</span><input className="qms-input" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
+        <label><span className="qms-label">الشهر</span><input className="qms-input" type="month" value={selectedMonth} onChange={(event) => {
+          const month = event.target.value;
+          setSelectedMonth(month);
+          if (month) {
+            const range = monthBounds(month);
+            setDateFrom(range.from);
+            setDateTo(range.to);
+          }
+        }} /></label>
+        <label><span className="qms-label">من تاريخ</span><input className="qms-input" type="date" value={dateFrom} onChange={(event) => { setSelectedMonth(''); setDateFrom(event.target.value); }} /></label>
+        <label><span className="qms-label">إلى تاريخ</span><input className="qms-input" type="date" value={dateTo} onChange={(event) => { setSelectedMonth(''); setDateTo(event.target.value); }} /></label>
         <label><span className="qms-label">بحث</span><input className="qms-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="شحنة أو إذن أو كود أو ملاحظة" /></label>
         <label><span className="qms-label">الشركة</span>
           <select className="qms-input" value={supplierFilter} onChange={(event) => setSupplierFilter(event.target.value)}>
@@ -188,10 +209,11 @@ export const QualityCartons: React.FC = () => {
                   from: row.receivedDate < range.from ? row.receivedDate : range.from,
                   to: row.receivedDate > range.to ? row.receivedDate : range.to,
                 }), { from: first.receivedDate, to: first.receivedDate });
-                const rangeChanged = importedRange.from !== appliedRange.from || importedRange.to !== appliedRange.to;
+                const rangeChanged = !appliedRange || importedRange.from !== appliedRange.from || importedRange.to !== appliedRange.to;
                 const selectImportedRange = () => {
                   setDateFrom(importedRange.from);
                   setDateTo(importedRange.to);
+                  setSelectedMonth('');
                   setSupplierFilter('');
                   setQuery('');
                   updateAppliedRange(importedRange);
@@ -222,13 +244,19 @@ export const QualityCartons: React.FC = () => {
           {importing ? <span className="qms-import-status" role="status"><LoaderCircle size={16} aria-hidden="true" /> جارٍ استيراد البيانات...</span> : null}
         </label>
       </div>
-      {!dateRangeValid ? <p className="qms-error" role="alert">حدد فترة صحيحة؛ تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.</p> : null}
+      {(dateFrom || dateTo) && !dateRangeValid ? <p className="qms-error" role="alert">أدخل تاريخ البداية والنهاية، ويجب ألا يكون تاريخ البداية بعد تاريخ النهاية.</p> : null}
       <div className="qms-row qms-incoming-range-actions">
-        <small className="qms-muted">الفترة المعروضة: {appliedRange.from} — {appliedRange.to}</small>
-        <button type="button" className="qms-btn qms-btn-primary" disabled={!dateRangeValid || !dateRangeChanged || loading} onClick={() => {
-          setSelectedIds([]);
-          updateAppliedRange({ from: dateFrom, to: dateTo });
-        }}>تطبيق الفترة</button>
+        <small className="qms-muted">الفترة المعروضة: {appliedRange ? `${appliedRange.from} — ${appliedRange.to}` : 'كل الأيام'}</small>
+        <div className="qms-row">
+          <button type="button" className="qms-btn" disabled={(!appliedRange && !dateFrom && !dateTo) || loading} onClick={() => {
+            setSelectedIds([]);
+            updateAppliedRange(null);
+          }}>عرض كل الأيام</button>
+          <button type="button" className="qms-btn qms-btn-primary" disabled={!dateRangeChanged || loading} onClick={() => {
+            setSelectedIds([]);
+            updateAppliedRange({ from: dateFrom, to: dateTo });
+          }}>تطبيق الفترة</button>
+        </div>
       </div>
       <section id="carton-receipt-form" className="qms-card qms-carton-form-card">
         <div className="qms-carton-form-grid">
@@ -268,7 +296,7 @@ export const QualityCartons: React.FC = () => {
         <h2 className="qms-carton-section-title">تحليل الاستلام حسب الشركة</h2>
         {summary.suppliers.length === 0 ? <p>لا يوجد وارد في هذه الفترة.</p> : (
           <div className="qms-table-wrap qms-carton-table-wrap" aria-busy={loading || importing}>
-            <table className="qms-table qms-carton-analysis-table">
+            <table className="qms-table qms-incoming-table qms-carton-analysis-table">
               <thead><tr><th>الشركة</th><th>أذون التسليم</th><th>الشحنات</th><th>الكمية</th><th>المقبول</th><th>المرفوض</th></tr></thead>
               <tbody>{summary.suppliers.map((row) => <tr key={row.supplier}><td>{row.supplier}</td><td>{row.records}</td><td>{row.shipments}</td><td>{row.quantity}</td><td>{row.accepted}</td><td>{row.rejected}</td></tr>)}</tbody>
             </table>
@@ -285,7 +313,7 @@ export const QualityCartons: React.FC = () => {
           ) : null}
         </div>
         <div className="qms-table-wrap qms-carton-table-wrap">
-          <table className="qms-table qms-carton-receipts-table">
+          <table className="qms-table qms-incoming-table qms-carton-receipts-table">
             <thead><tr>
               {canDelete ? <th><input type="checkbox" checked={allVisibleSelected} disabled={saving || visible.length === 0} aria-label="تحديد كل أذون التسليم الظاهرة" onChange={(event) => toggleVisibleSelection(event.currentTarget.checked)} /></th> : null}
               <th>التاريخ</th><th>المورد</th><th>الشحنة</th><th>عدد الشحنات</th><th>الكمية</th><th>إذن التسليم</th><th>المقبول</th><th>المرفوض</th><th>الإجراءات</th>
@@ -295,9 +323,11 @@ export const QualityCartons: React.FC = () => {
                 <tr key={row.id}>
                   {canDelete ? <td><input type="checkbox" checked={selectedIds.includes(row.id)} disabled={saving} aria-label={`تحديد إذن التسليم ${row.deliveryNoteNumber || row.id}`} onChange={(event) => toggleRowSelection(row.id, event.currentTarget.checked)} /></td> : null}
                   <td>{row.receivedDate}</td><td>{row.supplier}</td><td>{row.shipmentNumber || '—'}</td><td>{row.shipmentCount}</td><td>{row.totalQuantity}</td><td>{row.deliveryNoteNumber || '—'}</td><td>{row.acceptedItems}</td><td>{row.rejectedItems}</td>
-                  <td className="qms-carton-actions">
-                    {canManage ? <button type="button" className="qms-btn qms-btn-ghost qms-carton-row-action" aria-label={`تعديل إذن التسليم ${row.deliveryNoteNumber || row.id}`} title="تعديل" disabled={saving} onClick={() => openEdit(row)}><Pencil size={16} aria-hidden="true" /><span>تعديل</span></button> : null}
-                    {canDelete ? <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger qms-carton-row-action" aria-label={`حذف إذن التسليم ${row.deliveryNoteNumber || row.id}`} title="حذف" disabled={saving} onClick={() => void removeReceipt(row.id)}><Trash2 size={16} aria-hidden="true" /><span>حذف</span></button> : null}
+                  <td>
+                    <div className="qms-incoming-row-actions">
+                      {canManage ? <button type="button" className="qms-btn qms-btn-ghost qms-incoming-row-action" aria-label={`تعديل إذن التسليم ${row.deliveryNoteNumber || row.id}`} title="تعديل" disabled={saving} onClick={() => openEdit(row)}><Pencil size={16} aria-hidden="true" /><span>تعديل</span></button> : null}
+                      {canDelete ? <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger qms-incoming-row-action" aria-label={`حذف إذن التسليم ${row.deliveryNoteNumber || row.id}`} title="حذف" disabled={saving} onClick={() => void removeReceipt(row.id)}><Trash2 size={16} aria-hidden="true" /><span>حذف</span></button> : null}
+                    </div>
                   </td>
                 </tr>
               ))}

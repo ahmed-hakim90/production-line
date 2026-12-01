@@ -183,7 +183,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose })
           items.push({
             key: item.key,
             label: item.label,
-            group: group.label,
+            group: item.sectionLabel ? `${group.label} · ${item.sectionLabel}` : group.label,
             groupIcon: group.icon,
             icon: item.icon,
             path: item.path,

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Check, Pencil, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Plus, Power, Trash2, X } from 'lucide-react';
 import type { QualityNamedReason } from '../model';
 import { qualityUserMessage } from '../services/qualityGateway';
 
@@ -62,7 +62,7 @@ export function QualityNameCatalog({
             setDraft('');
             toast.success('تمت الإضافة');
           })}
-        >إضافة</button>
+        ><Plus size={16} aria-hidden="true" />إضافة</button>
       </div>
       {canManage && onRemoveMany && selectedIds.length > 0 ? (
         <div className="qms-row qms-name-catalog-selection">
@@ -79,7 +79,7 @@ export function QualityNameCatalog({
       ) : null}
       <ul className="qms-name-catalog-list">
         {names.map((reason) => (
-          <li key={reason.id} className="qms-name-catalog-item">
+          <li key={reason.id} className={['qms-name-catalog-item', onRemoveMany ? 'qms-name-catalog-item--selectable' : ''].filter(Boolean).join(' ')}>
             {onRemoveMany ? (
               <input
                 type="checkbox"
@@ -115,10 +115,10 @@ export function QualityNameCatalog({
                 }}><Pencil size={16} aria-hidden="true" />تعديل</button>
               ) : null}
               {canManage && onSetActive ? (
-                <button type="button" className="qms-btn qms-btn-ghost qms-name-catalog-action" disabled={busy} onClick={() => void run(async () => {
+                <button type="button" className="qms-btn qms-btn-ghost qms-name-catalog-action" aria-label={`${reason.isActive === false ? 'تفعيل' : 'إيقاف'} ${reason.name}`} title={reason.isActive === false ? 'تفعيل' : 'إيقاف'} disabled={busy} onClick={() => void run(async () => {
                   await onSetActive(reason.id, reason.isActive === false);
                   toast.success(reason.isActive === false ? 'تم التفعيل' : 'تم الإيقاف');
-                })}>{reason.isActive === false ? 'تفعيل' : 'إيقاف'}</button>
+                })}><Power size={16} aria-hidden="true" />{reason.isActive === false ? 'تفعيل' : 'إيقاف'}</button>
               ) : null}
               {canManage ? (
                 <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger qms-name-catalog-action" disabled={busy} aria-label={`حذف ${reason.name}`} onClick={() => void run(async () => {

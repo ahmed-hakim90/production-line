@@ -1,29 +1,70 @@
 import React from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { Boxes, ChevronLeft, Factory, Recycle } from 'lucide-react';
+import { MENU_CONFIG, canAccessMenuItem } from '@/config/menu.config';
 import { withTenantPath } from '@/lib/tenantPaths';
+import { usePermission } from '@/utils/permissions';
 import { QmsPage } from '../qms/QmsChrome';
 
-const links = [
-  ['/quality/pallets', 'استلام وفحص البالتات'],
-  ['/quality/hourly-samples', 'عينات بالساعة'],
-  ['/quality/line-samples', 'سحب عينات الخطوط'],
-  ['/quality/summaries', 'إجمال فحص اليوم'],
-  ['/quality/dashboard', 'لوحة تحليلات الجودة'],
-  ['/quality/flowchart', 'مخطط الجودة'],
-  ['/quality/reports', 'تقارير الجودة'],
-  ['/quality/scrap', 'الهالك'],
-  ['/quality/second-sort', 'تسليم الفرز الثاني'],
-  ['/quality/settings', 'إعدادات الجودة'],
+const sections = [
+  {
+    title: 'جودة الخطوط',
+    description: 'سحب العينات ومراجعة نتائج الفحص وتقارير الخطوط.',
+    icon: Factory,
+  },
+  {
+    title: 'جودة الهالك',
+    description: 'متابعة الهالك والفرز الثاني وحالات الإرجاع.',
+    icon: Recycle,
+  },
+  {
+    title: 'جودة الوارد',
+    description: 'فحص الوارد ومتابعة جودة الكراتين والبلاستيك والحقن.',
+    icon: Boxes,
+  },
 ];
 
 export const QualityHome: React.FC = () => {
   const { tenantSlug } = useParams<{ tenantSlug?: string }>();
+  const { can } = usePermission();
+  const qualityMenu = MENU_CONFIG.find((group) => group.key === 'quality');
+  const visibleSections = sections
+    .map((section) => ({
+      ...section,
+      links: (qualityMenu?.children || []).filter(
+        (item) => item.sectionLabel === section.title && canAccessMenuItem(can, item),
+      ),
+    }))
+    .filter((section) => section.links.length > 0);
+
   return (
-    <QmsPage title="الجودة" subtitle="فحص AQL والعينات والهالك. قطاع الأجهزة المنزلية وقطاع السريا وسمان داخل الجودة وليس كأقسام موارد بشرية.">
-      <div className="qms-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
-        {links.map(([path, label]) => (
-          <Link key={path} to={withTenantPath(tenantSlug, path)} className="qms-card" style={{ fontWeight: 800, color: '#9f1239' }}>{label}</Link>
-        ))}
+    <QmsPage title="الجودة" subtitle="اختر مجال الجودة للوصول إلى أدوات المتابعة والتقارير المرتبطة به.">
+      <div className="qms-home-sections">
+        {visibleSections.map((section) => {
+          const Icon = section.icon;
+          return (
+            <section className="qms-home-section" key={section.title} aria-labelledby={`quality-section-${section.title}`}>
+              <header className="qms-home-section-heading">
+                <span className="qms-home-section-icon" aria-hidden="true"><Icon size={20} /></span>
+                <div>
+                  <h2 id={`quality-section-${section.title}`}>{section.title}</h2>
+                  <p>{section.description}</p>
+                </div>
+              </header>
+              <div className="qms-home-links">
+                {section.links.map((item) => (
+                  <Link key={item.path} to={withTenantPath(tenantSlug, item.path)} className="qms-home-link">
+                    <span>{item.label}</span>
+                    <ChevronLeft size={16} aria-hidden="true" />
+                  </Link>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+        {visibleSections.length === 0 ? (
+          <p className="qms-card qms-muted" role="status">لا توجد أقسام جودة متاحة حسب صلاحيات حسابك.</p>
+        ) : null}
       </div>
     </QmsPage>
   );

@@ -658,33 +658,45 @@ export const Sidebar: React.FC<SidebarProps> = ({ open, onClose }) => {
                 ].join(' ')}>
                   <div className="overflow-hidden">
                     <div className={nestedContainerClass}>
-                      {group.children.map((item) => {
+                      {group.children.map((item, itemIndex) => {
                         const itemActive = isActiveItem(item);
                         const badge      = badgeCounts[item.key] || 0;
+                        const showSectionLabel = item.sectionLabel
+                          && group.children[itemIndex - 1]?.sectionLabel !== item.sectionLabel;
                         return (
-                          <NavLink
-                            key={item.path}
-                            to={withTenantPath(tenantSlug, item.path)}
-                            className={[
-                              `relative flex items-center gap-2 ${nestedItemPaddingClass} py-1.5 rounded-xl text-[12.5px] transition-colors`,
-                              itemActive
-                                ? 'bg-primary/10 text-primary font-semibold'
-                                : 'text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)] font-medium',
-                            ].join(' ')}
-                          >
-                            {itemActive && (
-                              <span className={`absolute ${activeIndicatorClass} top-1/2 -translate-y-1/2 w-1 h-4 bg-primary`} />
-                            )}
-                            <span className={`shrink-0 ${itemActive ? 'text-primary' : 'text-[var(--color-text-muted)]'}`}>
-                              {renderSidebarIcon(item.icon, undefined, 15)}
-                            </span>
-                            <span className="flex-1 truncate">{item.label}</span>
-                            {badge > 0 && (
-                              <span className="min-w-[16px] h-4 px-1 flex items-center justify-center text-[9px] font-bold bg-[rgb(var(--color-danger)/0.1)]0 text-white rounded-full shrink-0">
-                                {badge > 99 ? '99+' : badge}
+                          <React.Fragment key={item.key}>
+                            {showSectionLabel ? (
+                              <div
+                                role="heading"
+                                aria-level={3}
+                                className="mt-2 border-t border-[var(--color-sidebar-border)] px-2.5 pt-3 pb-1 text-[11px] font-bold text-[var(--color-text-muted)]"
+                              >
+                                {item.sectionLabel}
+                              </div>
+                            ) : null}
+                            <NavLink
+                              to={withTenantPath(tenantSlug, item.path)}
+                              className={[
+                                `relative flex items-center gap-2 ${nestedItemPaddingClass} py-1.5 rounded-xl text-[12.5px] transition-colors`,
+                                itemActive
+                                  ? 'bg-primary/10 text-primary font-semibold'
+                                  : 'text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)] font-medium',
+                              ].join(' ')}
+                            >
+                              {itemActive && (
+                                <span className={`absolute ${activeIndicatorClass} top-1/2 -translate-y-1/2 w-1 h-4 bg-primary`} />
+                              )}
+                              <span className={`shrink-0 ${itemActive ? 'text-primary' : 'text-[var(--color-text-muted)]'}`}>
+                                {renderSidebarIcon(item.icon, undefined, 15)}
                               </span>
-                            )}
-                          </NavLink>
+                              <span className="flex-1 truncate">{item.label}</span>
+                              {badge > 0 && (
+                                <span className="min-w-[16px] h-4 px-1 flex items-center justify-center text-[9px] font-bold bg-[rgb(var(--color-danger)/0.1)]0 text-white rounded-full shrink-0">
+                                  {badge > 99 ? '99+' : badge}
+                                </span>
+                              )}
+                            </NavLink>
+                          </React.Fragment>
                         );
                       })}
                     </div>

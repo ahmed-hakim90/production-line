@@ -25,6 +25,8 @@ export interface MenuItem {
    * starts with one of these (e.g. exclude `/production/routing/analytics` from the list item).
    */
   activePathExcludePrefixes?: string[];
+  /** Optional subsection heading within its menu group. */
+  sectionLabel?: string;
   /**
    * When true, only the exact path (and optional query) marks the item active —
    * no `/path/...` prefix matching. Used for list pages that have nested detail routes.
@@ -623,22 +625,18 @@ export const MENU_CONFIG: MenuGroup[] = [
     label: 'الجودة',
     icon: 'verified',
     children: [
-      { key: 'quality-dashboard', label: 'لوحة تحليلات الجودة', icon: 'insights', path: '/quality/dashboard', permission: 'quality.reports.view' },
-      { key: 'quality-line-analytics', label: 'تحليل سحب الخطوط', icon: 'monitoring', path: '/quality/line-analytics', permission: 'quality.reports.view' },
-      { key: 'quality-pallets', label: 'فحص البالتات', icon: 'inventory_2', path: '/quality/pallets', permission: 'quality.pallets.view' },
-      { key: 'quality-hourly', label: 'عينات بالساعة', icon: 'schedule', path: '/quality/hourly-samples', permission: 'quality.samples.view' },
-      { key: 'quality-line-samples', label: 'سحب عينات الخطوط', icon: 'rule', path: '/quality/line-samples', permission: 'quality.samples.view' },
-      { key: 'quality-summaries', label: 'ملخصات الجودة', icon: 'monitoring', path: '/quality/summaries', permission: 'quality.reports.view' },
-      { key: 'quality-daily-line-summary', label: 'ملخص الخطوط اليومي', icon: 'bar_chart', path: '/quality/hourly-evaluation', permission: 'quality.reports.view' },
-      { key: 'quality-flowchart', label: 'مخطط الجودة', icon: 'account_tree', path: '/quality/flowchart', permission: 'quality.reports.view' },
-      { key: 'quality-scrap', label: 'الهالك', icon: 'delete_sweep', path: '/quality/scrap', permission: 'quality.scrap.view' },
-      { key: 'quality-second-sort', label: 'الفرز الثاني', icon: 'fact_check', path: '/quality/second-sort', permission: 'quality.secondSort.view' },
-      { key: 'quality-second-sort-returns', label: 'إرجاع الفرز الثاني', icon: 'swap_horiz', path: '/quality/second-sort-returns', permission: 'quality.secondSort.view' },
-      { key: 'quality-reports', label: 'تقارير الجودة', icon: 'print', path: '/quality/reports', permission: 'quality.reports.view' },
-      { key: 'quality-cartons', label: 'وارد الكراتين', icon: 'inventory', path: '/quality/incoming/cartons', permission: 'quality.incoming.view' },
-      { key: 'quality-plastic', label: 'وارد البلاستيك', icon: 'category', path: '/quality/incoming/plastic', permission: 'quality.incoming.view' },
-      { key: 'quality-injection', label: 'متابعة جودة قسم الحقن', icon: 'precision_manufacturing', path: '/quality/injection', permission: 'quality.incoming.view' },
-      { key: 'quality-settings', label: 'إعدادات الجودة', icon: 'tune', path: '/quality/settings', permission: 'quality.settings.view' },
+      { key: 'quality-dashboard', label: 'لوحة تحليلات الجودة', icon: 'insights', path: '/quality/dashboard', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
+      { key: 'quality-line-samples', label: 'سحب عينات الخطوط', icon: 'rule', path: '/quality/line-samples', permission: 'quality.samples.view', sectionLabel: 'جودة الخطوط' },
+      { key: 'quality-summaries', label: 'ملخصات الجودة', icon: 'monitoring', path: '/quality/summaries', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
+      { key: 'quality-daily-line-summary', label: 'ملخص الخطوط اليومي', icon: 'bar_chart', path: '/quality/hourly-evaluation', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
+      { key: 'quality-reports', label: 'تقارير الجودة', icon: 'print', path: '/quality/reports', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
+      { key: 'quality-settings', label: 'إعدادات الجودة', icon: 'tune', path: '/quality/settings', permission: 'quality.settings.view', sectionLabel: 'جودة الخطوط' },
+      { key: 'quality-scrap', label: 'الهالك', icon: 'delete_sweep', path: '/quality/scrap', permission: 'quality.scrap.view', sectionLabel: 'جودة الهالك' },
+      { key: 'quality-second-sort', label: 'الفرز الثاني', icon: 'fact_check', path: '/quality/second-sort', permission: 'quality.secondSort.view', sectionLabel: 'جودة الهالك' },
+      { key: 'quality-second-sort-returns', label: 'إرجاع الفرز الثاني', icon: 'swap_horiz', path: '/quality/second-sort-returns', permission: 'quality.secondSort.view', sectionLabel: 'جودة الهالك' },
+      { key: 'quality-cartons', label: 'وارد الكراتين', icon: 'inventory', path: '/quality/incoming/cartons', permission: 'quality.incoming.view', sectionLabel: 'جودة الوارد' },
+      { key: 'quality-plastic', label: 'وارد البلاستيك', icon: 'category', path: '/quality/incoming/plastic', permission: 'quality.incoming.view', sectionLabel: 'جودة الوارد' },
+      { key: 'quality-injection', label: 'متابعة جودة قسم الحقن', icon: 'precision_manufacturing', path: '/quality/injection', permission: 'quality.incoming.view', sectionLabel: 'جودة الوارد' },
     ],
   },
   {
