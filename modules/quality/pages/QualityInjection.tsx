@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
+import { Check, Pencil, Power, Trash2 } from 'lucide-react';
 import { usePermission } from '@/utils/permissions';
 import { monthBounds } from '../domain/qualityAnalytics';
-import { INJECTION_SHIFTS, injectionRowsFromSheet, normalizeInjectionShift, type InjectionQualityInput } from '../domain/incomingReceipt';
+import { INJECTION_SHIFTS, injectionRowsFromSheet, normalizeInjectionShift, parseIncomingDateRange, type InjectionQualityInput } from '../domain/incomingReceipt';
 import { localDateIso } from '../domain/time';
 import type { QualityInjectionMachine, QualityInjectionRecord, QualityNamedReason } from '../model';
 import { QmsPage } from '../qms/QmsChrome';
@@ -25,10 +27,12 @@ const emptyRecord = {
 
 export const QualityInjection: React.FC = () => {
   const { can } = usePermission();
+  const [searchParams, setSearchParams] = useSearchParams();
   const today = localDateIso();
-  const initialRange = monthBounds(today.slice(0, 7));
-  const [dateFrom, setDateFrom] = useState(initialRange.from);
-  const [dateTo, setDateTo] = useState(initialRange.to);
+  const initialRange = parseIncomingDateRange(searchParams.get('from'), searchParams.get('to'));
+  const [dateFrom, setDateFrom] = useState(initialRange?.from || '');
+  const [dateTo, setDateTo] = useState(initialRange?.to || '');
+  const [selectedMonth, setSelectedMonth] = useState('');
   const [appliedRange, setAppliedRange] = useState(initialRange);
   const [query, setQuery] = useState('');
   const [shiftFilter, setShiftFilter] = useState<InjectionShiftFilter>('all');
@@ -55,7 +59,8 @@ export const QualityInjection: React.FC = () => {
   const canManage = can('quality.incoming.manage');
   const canDelete = can('quality.records.delete');
   const dateRangeValid = Boolean(dateFrom && dateTo && dateFrom <= dateTo);
-  const dateRangeChanged = dateFrom !== appliedRange.from || dateTo !== appliedRange.to;
+  const dateRangeChanged = dateRangeValid
+    && (!appliedRange || dateFrom !== appliedRange.from || dateTo !== appliedRange.to);
   const quantityMismatch = form.totalQuantity !== form.acceptedQuantity + form.rejectedQuantity;
   const activeMachines = machines.filter((machine) => machine.isActive !== false);
   const activeItems = items.filter((item) => item.isActive !== false);
@@ -70,12 +75,34 @@ export const QualityInjection: React.FC = () => {
   const itemValid = activeItems.some((item) => item.name === form.itemName) || selectedInactiveItem;
   const shiftValid = INJECTION_SHIFTS.some((shift) => shift === form.shift);
 
-  const load = async () => {
+  const updateAppliedRange = (range: { from: string; to: string } | null) => {
+    setAppliedRange(range);
+    if (!range) {
+      setDateFrom('');
+      setDateTo('');
+      setSelectedMonth('');
+    }
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (range) {
+        next.set('from', range.from);
+        next.set('to', range.to);
+      } else {
+        next.delete('from');
+        next.delete('to');
+      }
+      return next;
+    }, { replace: true });
+  };
+
+  const load = async (range = appliedRange) => {
     setLoadError('');
     setIndexFallback(false);
     setLoading(true);
     try {
-      const result = await qualityInjectionService.listRange(appliedRange.from, appliedRange.to);
+      const result = range
+        ? await qualityInjectionService.listRange(range.from, range.to)
+        : await qualityInjectionService.listAll();
       setRows(result.records);
       setIndexFallback(result.usedFallback);
     } catch (error) {
@@ -295,12 +322,29 @@ export const QualityInjection: React.FC = () => {
       <div className="qms-card" style={{ marginBottom: 12 }}>
         <div className="qms-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
           <label>
+            <span className="qms-label">الشهر</span>
+            <input
+              className="qms-input"
+              type="month"
+              value={selectedMonth}
+              onChange={(event) => {
+                const month = event.target.value;
+                setSelectedMonth(month);
+                if (month) {
+                  const range = monthBounds(month);
+                  setDateFrom(range.from);
+                  setDateTo(range.to);
+                }
+              }}
+            />
+          </label>
+          <label>
             <span className="qms-label">من تاريخ</span>
-            <input className="qms-input" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
+            <input className="qms-input" type="date" value={dateFrom} onChange={(event) => { setSelectedMonth(''); setDateFrom(event.target.value); }} />
           </label>
           <label>
             <span className="qms-label">إلى تاريخ</span>
-            <input className="qms-input" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
+            <input className="qms-input" type="date" value={dateTo} onChange={(event) => { setSelectedMonth(''); setDateTo(event.target.value); }} />
           </label>
           <label>
             <span className="qms-label">الوردية</span>
@@ -360,20 +404,33 @@ export const QualityInjection: React.FC = () => {
             />
           </label>
         </div>
-        {!dateRangeValid ? <p className="qms-error" role="alert">حدد فترة صحيحة؛ تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.</p> : null}
+        {(dateFrom || dateTo) && !dateRangeValid ? <p className="qms-error" role="alert">أدخل تاريخ البداية والنهاية، ويجب ألا يكون تاريخ البداية بعد تاريخ النهاية.</p> : null}
         <div className="qms-row" style={{ justifyContent: 'space-between', marginTop: 10 }}>
-          <small className="qms-muted">الفترة المعروضة: {appliedRange.from} — {appliedRange.to}</small>
-          <button
-            type="button"
-            className="qms-btn qms-btn-primary"
-            disabled={!dateRangeValid || !dateRangeChanged || loading}
-            onClick={() => {
-              setSelectedIds([]);
-              setAppliedRange({ from: dateFrom, to: dateTo });
-            }}
-          >
-            تطبيق الفترة
-          </button>
+          <small className="qms-muted">الفترة المعروضة: {appliedRange ? `${appliedRange.from} — ${appliedRange.to}` : 'كل الأيام'}</small>
+          <div className="qms-row">
+            <button
+              type="button"
+              className="qms-btn"
+              disabled={(!appliedRange && !dateFrom && !dateTo) || loading}
+              onClick={() => {
+                setSelectedIds([]);
+                updateAppliedRange(null);
+              }}
+            >
+              عرض كل الأيام
+            </button>
+            <button
+              type="button"
+              className="qms-btn qms-btn-primary"
+              disabled={!dateRangeChanged || loading}
+              onClick={() => {
+                setSelectedIds([]);
+                updateAppliedRange({ from: dateFrom, to: dateTo });
+              }}
+            >
+              تطبيق الفترة
+            </button>
+          </div>
         </div>
         <small className="qms-muted">الأعمدة المطلوبة للاستيراد: رقم الماكينة، اسم الصنف، التاريخ، الوردية، الإجمالي، المقبول، المرفوض، والملاحظات.</small>
       </div>
@@ -407,7 +464,7 @@ export const QualityInjection: React.FC = () => {
             {selectedMachineIds.length > 0 ? (
               <div className="qms-row" style={{ justifyContent: 'space-between', marginTop: 10 }}>
                 <span className="qms-muted">تم تحديد {selectedMachineIds.length} رقم ماكينة</span>
-                <button type="button" className="qms-btn qms-btn-ghost" disabled={machineSaving} onClick={async () => {
+                <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger" disabled={machineSaving} onClick={async () => {
                   if (!window.confirm(`حذف ${selectedMachineIds.length} رقم ماكينة محددًا؟ لا يمكن التراجع عن هذا الإجراء.`)) return;
                   setMachineSaving(true);
                   try {
@@ -420,7 +477,7 @@ export const QualityInjection: React.FC = () => {
                   } finally {
                     setMachineSaving(false);
                   }
-                }}>حذف المحدد ({selectedMachineIds.length})</button>
+                }}><Trash2 size={16} aria-hidden="true" />حذف المحدد ({selectedMachineIds.length})</button>
               </div>
             ) : null}
             {optionsError ? (
@@ -430,72 +487,75 @@ export const QualityInjection: React.FC = () => {
               </div>
             ) : null}
             {machines.length === 0 && !optionsLoading && !optionsError ? <p className="qms-muted">لم تُضف أرقام ماكينات بعد.</p> : null}
-            {machines.map((machine) => (
-              <div key={machine.id} className="qms-row" style={{ alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
-                <div className="qms-row" style={{ alignItems: 'center' }}>
-                  <input
-                    type="checkbox"
-                    aria-label={`تحديد رقم الماكينة ${machine.name}`}
-                    checked={selectedMachineIds.includes(machine.id)}
-                    disabled={machineSaving}
-                    onChange={() => setSelectedMachineIds((current) =>
-                      current.includes(machine.id)
-                        ? current.filter((id) => id !== machine.id)
-                        : [...current, machine.id],
-                    )}
-                  />
-                  {editingMachineId === machine.id ? (
+            <div className="qms-injection-machine-list">
+              {machines.map((machine) => (
+                <div key={machine.id} className="qms-injection-machine-row">
+                  <div className="qms-injection-machine-info">
                     <input
-                      className="qms-input"
-                      maxLength={80}
-                      value={editingMachineName}
-                      onChange={(event) => setEditingMachineName(event.target.value)}
+                      type="checkbox"
+                      aria-label={`تحديد رقم الماكينة ${machine.name}`}
+                      checked={selectedMachineIds.includes(machine.id)}
+                      disabled={machineSaving}
+                      onChange={() => setSelectedMachineIds((current) =>
+                        current.includes(machine.id)
+                          ? current.filter((id) => id !== machine.id)
+                          : [...current, machine.id],
+                      )}
                     />
-                  ) : (
-                    <span>{machine.name}{machine.isActive === false ? ' — موقوفة' : ''}</span>
-                  )}
-                </div>
-                <div className="qms-row">
-                  {editingMachineId === machine.id ? (
-                    <button type="button" className="qms-btn qms-btn-ghost" disabled={machineSaving || !editingMachineName.trim()} onClick={async () => {
+                    {editingMachineId === machine.id ? (
+                      <input
+                        className="qms-input"
+                        maxLength={80}
+                        value={editingMachineName}
+                        onChange={(event) => setEditingMachineName(event.target.value)}
+                      />
+                    ) : (
+                      <span className="qms-injection-machine-name">{machine.name}{machine.isActive === false ? ' — موقوفة' : ''}</span>
+                    )}
+                  </div>
+                  <div className="qms-injection-machine-actions">
+                    {editingMachineId === machine.id ? (
+                      <button type="button" className="qms-btn qms-btn-ghost qms-incoming-row-action" disabled={machineSaving || !editingMachineName.trim()} onClick={async () => {
+                        setMachineSaving(true);
+                        try {
+                          await qualityInjectionService.renameMachine(machine.id, editingMachineName);
+                          setEditingMachineId('');
+                          await loadOptions();
+                          toast.success('تم تعديل رقم الماكينة.');
+                        } catch (error) {
+                          toast.error(qualityUserMessage(error, 'تعذر تعديل رقم الماكينة.'));
+                        } finally {
+                          setMachineSaving(false);
+                        }
+                      }}><Check size={16} aria-hidden="true" /><span>حفظ</span></button>
+                    ) : (
+                      <button type="button" className="qms-btn qms-btn-ghost qms-incoming-row-action" aria-label={`تعديل رقم الماكينة ${machine.name}`} title="تعديل" disabled={machineSaving} onClick={() => {
+                        setEditingMachineId(machine.id);
+                        setEditingMachineName(machine.name);
+                      }}><Pencil size={16} aria-hidden="true" /><span>تعديل</span></button>
+                    )}
+                    <button type="button" className="qms-btn qms-btn-ghost qms-incoming-row-action" aria-label={`${machine.isActive === false ? 'تفعيل' : 'إيقاف'} رقم الماكينة ${machine.name}`} title={machine.isActive === false ? 'تفعيل' : 'إيقاف'} disabled={machineSaving} onClick={() => void toggleMachine(machine)}>
+                      <Power size={16} aria-hidden="true" />
+                      {machine.isActive === false ? 'تفعيل' : 'إيقاف'}
+                    </button>
+                    <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger qms-incoming-row-action" aria-label={`حذف رقم الماكينة ${machine.name}`} title="حذف" disabled={machineSaving} onClick={async () => {
+                      if (!window.confirm(`حذف رقم الماكينة «${machine.name}»؟ لا يمكن التراجع عن هذا الإجراء.`)) return;
                       setMachineSaving(true);
                       try {
-                        await qualityInjectionService.renameMachine(machine.id, editingMachineName);
-                        setEditingMachineId('');
+                        await qualityInjectionService.removeMachine(machine.id);
+                        setSelectedMachineIds((current) => current.filter((id) => id !== machine.id));
                         await loadOptions();
-                        toast.success('تم تعديل رقم الماكينة.');
+                        toast.success('تم حذف رقم الماكينة.');
                       } catch (error) {
-                        toast.error(qualityUserMessage(error, 'تعذر تعديل رقم الماكينة.'));
+                        toast.error(qualityUserMessage(error, 'تعذر حذف رقم الماكينة.'));
                       } finally {
                         setMachineSaving(false);
                       }
-                    }}>حفظ</button>
-                  ) : (
-                    <button type="button" className="qms-btn qms-btn-ghost" disabled={machineSaving} onClick={() => {
-                      setEditingMachineId(machine.id);
-                      setEditingMachineName(machine.name);
-                    }}>تعديل</button>
-                  )}
-                  <button type="button" className="qms-btn qms-btn-ghost" disabled={machineSaving} onClick={() => void toggleMachine(machine)}>
-                    {machine.isActive === false ? 'تفعيل' : 'إيقاف'}
-                  </button>
-                  <button type="button" className="qms-btn qms-btn-ghost" disabled={machineSaving} onClick={async () => {
-                    if (!window.confirm(`حذف رقم الماكينة «${machine.name}»؟ لا يمكن التراجع عن هذا الإجراء.`)) return;
-                    setMachineSaving(true);
-                    try {
-                      await qualityInjectionService.removeMachine(machine.id);
-                      setSelectedMachineIds((current) => current.filter((id) => id !== machine.id));
-                      await loadOptions();
-                      toast.success('تم حذف رقم الماكينة.');
-                    } catch (error) {
-                      toast.error(qualityUserMessage(error, 'تعذر حذف رقم الماكينة.'));
-                    } finally {
-                      setMachineSaving(false);
-                    }
-                  }}>حذف</button>
+                    }}><Trash2 size={16} aria-hidden="true" /><span>حذف</span></button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </details>
 
           <details className="qms-card" style={{ marginBottom: 12 }}>
@@ -624,75 +684,79 @@ export const QualityInjection: React.FC = () => {
             </button>
           </div>
         ) : null}
-        <table className="qms-table">
-          <thead>
-            <tr>
-              {canDelete ? (
-                <th>
-                  <input
-                    type="checkbox"
-                    aria-label="تحديد كل سجلات الحقن المعروضة"
-                    checked={allVisibleSelected}
-                    disabled={loading || deleting || visibleRows.length === 0}
-                    onChange={toggleVisibleSelection}
-                  />
-                </th>
-              ) : null}
-              <th>رقم الماكينة</th>
-              <th>اسم الصنف</th>
-              <th>التاريخ</th>
-              <th>الوردية</th>
-              <th>إجمالي الكمية</th>
-              <th>المقبول</th>
-              <th>المرفوض</th>
-              <th>كمية المقبول</th>
-              <th>كمية المرفوض</th>
-              <th>ملاحظات</th>
-              {canManage || canDelete ? <th>الإجراءات</th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {visibleRows.map((row) => (
-              <tr key={row.id}>
+        <div className="qms-table-wrap qms-injection-records-wrap">
+          <table className="qms-table qms-incoming-table qms-injection-records-table">
+            <thead>
+              <tr>
                 {canDelete ? (
-                  <td>
+                  <th>
                     <input
                       type="checkbox"
-                      aria-label={`تحديد سجل ${row.machineNumber} للصنف ${row.itemName} بتاريخ ${row.date}`}
-                      checked={selectedIds.includes(row.id)}
-                      disabled={deleting}
-                      onChange={() => {
-                        if (selectedIds.includes(row.id)) {
-                          setSelectedIds((current) => current.filter((id) => id !== row.id));
-                        } else if (selectedIds.length >= 400) {
-                          toast.error('يمكن تحديد 400 سجل كحد أقصى للحذف في المرة الواحدة.');
-                        } else {
-                          setSelectedIds((current) => [...current, row.id]);
-                        }
-                      }}
+                      aria-label="تحديد كل سجلات الحقن المعروضة"
+                      checked={allVisibleSelected}
+                      disabled={loading || deleting || visibleRows.length === 0}
+                      onChange={toggleVisibleSelection}
                     />
-                  </td>
+                  </th>
                 ) : null}
-                <td>{row.machineNumber}</td>
-                <td>{row.itemName}</td>
-                <td>{row.date}</td>
-                <td>{row.shift}</td>
-                <td>{row.totalQuantity}</td>
-                <td aria-label={row.acceptedQuantity > 0 ? 'مقبول' : 'لا توجد كمية مقبولة'}>{row.acceptedQuantity > 0 ? '✓' : '—'}</td>
-                <td aria-label={row.rejectedQuantity > 0 ? 'مرفوض' : 'لا توجد كمية مرفوضة'}>{row.rejectedQuantity > 0 ? '✓' : '—'}</td>
-                <td>{row.acceptedQuantity}</td>
-                <td>{row.rejectedQuantity}</td>
-                <td>{row.notes || '—'}</td>
-                {canManage || canDelete ? (
-                  <td>
-                    {canManage ? <button type="button" className="qms-btn qms-btn-ghost" disabled={deleting} onClick={() => startEditing(row)}>تعديل</button> : null}
-                    {canDelete ? <button type="button" className="qms-btn qms-btn-ghost" disabled={deleting} onClick={() => void deleteOne(row)}>حذف</button> : null}
-                  </td>
-                ) : null}
+                <th>رقم الماكينة</th>
+                <th>اسم الصنف</th>
+                <th>التاريخ</th>
+                <th>الوردية</th>
+                <th>إجمالي الكمية</th>
+                <th>المقبول</th>
+                <th>المرفوض</th>
+                <th>كمية المقبول</th>
+                <th>كمية المرفوض</th>
+                <th>ملاحظات</th>
+                {canManage || canDelete ? <th>الإجراءات</th> : null}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {visibleRows.map((row) => (
+                <tr key={row.id}>
+                  {canDelete ? (
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`تحديد سجل ${row.machineNumber} للصنف ${row.itemName} بتاريخ ${row.date}`}
+                        checked={selectedIds.includes(row.id)}
+                        disabled={deleting}
+                        onChange={() => {
+                          if (selectedIds.includes(row.id)) {
+                            setSelectedIds((current) => current.filter((id) => id !== row.id));
+                          } else if (selectedIds.length >= 400) {
+                            toast.error('يمكن تحديد 400 سجل كحد أقصى للحذف في المرة الواحدة.');
+                          } else {
+                            setSelectedIds((current) => [...current, row.id]);
+                          }
+                        }}
+                      />
+                    </td>
+                  ) : null}
+                  <td>{row.machineNumber}</td>
+                  <td>{row.itemName}</td>
+                  <td>{row.date}</td>
+                  <td>{row.shift}</td>
+                  <td>{row.totalQuantity}</td>
+                  <td aria-label={row.acceptedQuantity > 0 ? 'مقبول' : 'لا توجد كمية مقبولة'}>{row.acceptedQuantity > 0 ? '✓' : '—'}</td>
+                  <td aria-label={row.rejectedQuantity > 0 ? 'مرفوض' : 'لا توجد كمية مرفوضة'}>{row.rejectedQuantity > 0 ? '✓' : '—'}</td>
+                  <td>{row.acceptedQuantity}</td>
+                  <td>{row.rejectedQuantity}</td>
+                  <td>{row.notes || '—'}</td>
+                  {canManage || canDelete ? (
+                    <td>
+                      <div className="qms-incoming-row-actions">
+                        {canManage ? <button type="button" className="qms-btn qms-btn-ghost qms-incoming-row-action" aria-label={`تعديل سجل ${row.machineNumber} للصنف ${row.itemName}`} title="تعديل" disabled={deleting} onClick={() => startEditing(row)}><Pencil size={16} aria-hidden="true" /><span>تعديل</span></button> : null}
+                        {canDelete ? <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger qms-incoming-row-action" aria-label={`حذف سجل ${row.machineNumber} للصنف ${row.itemName}`} title="حذف" disabled={deleting} onClick={() => void deleteOne(row)}><Trash2 size={16} aria-hidden="true" /><span>حذف</span></button> : null}
+                      </div>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         {loading ? <p role="status">جارٍ تحميل السجلات…</p> : null}
         {!loading && loadError ? (
           <div role="alert">

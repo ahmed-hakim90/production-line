@@ -45,6 +45,11 @@ export const qualityCartonService = {
     return cartonDay(date);
   },
 
+  async listAll(): Promise<QualityCartonReceipt[]> {
+    assertQualityPermission('quality.incoming.view');
+    return listByTenant<QualityCartonReceipt>(QMS_COLLECTIONS.CARTON_RECEIPTS, activeTenantId());
+  },
+
   async listRange(from: string, to: string): Promise<QualityCartonReceipt[]> {
     assertQualityPermission('quality.incoming.view');
     if (to < from) throw new Error('نطاق التاريخ غير صالح.');
@@ -196,6 +201,11 @@ export const qualityPlasticService = {
     return listByTenantDate<QualityPlasticReceipt>(QMS_COLLECTIONS.PLASTIC_RECEIPTS, activeTenantId(), 'receivedDate', date);
   },
 
+  async listAll(): Promise<QualityPlasticReceipt[]> {
+    assertQualityPermission('quality.incoming.view');
+    return listByTenant<QualityPlasticReceipt>(QMS_COLLECTIONS.PLASTIC_RECEIPTS, activeTenantId());
+  },
+
   async listRange(from: string, to: string): Promise<QualityPlasticReceipt[]> {
     assertQualityPermission('quality.incoming.view');
     if (to < from) throw new Error('نطاق التاريخ غير صالح.');
@@ -298,6 +308,14 @@ export const qualityPlasticService = {
 };
 
 export const qualityInjectionService = {
+  async listAll(): Promise<{ records: QualityInjectionRecord[]; usedFallback: false }> {
+    assertQualityPermission('quality.incoming.view');
+    return {
+      records: await listByTenant<QualityInjectionRecord>(QMS_COLLECTIONS.INJECTION_RECORDS, activeTenantId()),
+      usedFallback: false,
+    };
+  },
+
   async listMachines(includeInactive = false): Promise<QualityInjectionMachine[]> {
     assertQualityPermission('quality.incoming.view');
     const machines = await listByTenant<QualityInjectionMachine>(QMS_COLLECTIONS.INJECTION_MACHINES, activeTenantId());

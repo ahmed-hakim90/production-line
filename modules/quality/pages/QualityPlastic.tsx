@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
-import { LoaderCircle, Trash2 } from 'lucide-react';
+import { LoaderCircle, Pencil, Trash2 } from 'lucide-react';
 import { usePermission } from '@/utils/permissions';
 import { QualityNameCatalog } from '../components/QualityNameCatalog';
 import { DEFAULT_PLASTIC_REJECTION_REASONS, parseIncomingDateRange, PLASTIC_DECISIONS, plasticRowsFromSheet, sortIncomingByDate, summarizePlastic, type PlasticDecision } from '../domain/incomingReceipt';
@@ -32,9 +32,10 @@ export const QualityPlastic: React.FC = () => {
   const { can } = usePermission();
   const [searchParams, setSearchParams] = useSearchParams();
   const today = localDateIso();
-  const initialRange = parseIncomingDateRange(searchParams.get('from'), searchParams.get('to')) || monthBounds(today.slice(0, 7));
-  const [dateFrom, setDateFrom] = useState(initialRange.from);
-  const [dateTo, setDateTo] = useState(initialRange.to);
+  const initialRange = parseIncomingDateRange(searchParams.get('from'), searchParams.get('to'));
+  const [dateFrom, setDateFrom] = useState(initialRange?.from || '');
+  const [dateTo, setDateTo] = useState(initialRange?.to || '');
+  const [selectedMonth, setSelectedMonth] = useState('');
   const [appliedRange, setAppliedRange] = useState(initialRange);
   const [dateOrder, setDateOrder] = useState<'asc' | 'desc'>('desc');
   const [supplierFilter, setSupplierFilter] = useState('');
@@ -53,13 +54,24 @@ export const QualityPlastic: React.FC = () => {
   const canManage = can('quality.incoming.manage');
   const canDelete = can('quality.records.delete');
   const dateRangeValid = Boolean(dateFrom && dateTo && dateFrom <= dateTo);
-  const dateRangeChanged = dateFrom !== appliedRange.from || dateTo !== appliedRange.to;
-  const updateAppliedRange = (range: { from: string; to: string }) => {
-    setAppliedRange((current) => current.from === range.from && current.to === range.to ? current : range);
+  const dateRangeChanged = dateRangeValid
+    && (!appliedRange || dateFrom !== appliedRange.from || dateTo !== appliedRange.to);
+  const updateAppliedRange = (range: { from: string; to: string } | null) => {
+    setAppliedRange(range);
+    if (!range) {
+      setDateFrom('');
+      setDateTo('');
+      setSelectedMonth('');
+    }
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      next.set('from', range.from);
-      next.set('to', range.to);
+      if (range) {
+        next.set('from', range.from);
+        next.set('to', range.to);
+      } else {
+        next.delete('from');
+        next.delete('to');
+      }
       return next;
     }, { replace: true });
   };
@@ -70,7 +82,7 @@ export const QualityPlastic: React.FC = () => {
     setLoading(true);
     try {
       const [receipts, supplierRows, itemRows, reasonRows] = await Promise.all([
-        qualityPlasticService.listRange(range.from, range.to),
+        range ? qualityPlasticService.listRange(range.from, range.to) : qualityPlasticService.listAll(),
         qualityPlasticSupplierService.list(),
         qualityPlasticItemService.list(),
         qualityPlasticReasonService.list(),
@@ -150,8 +162,17 @@ export const QualityPlastic: React.FC = () => {
   return (
     <QmsPage title="وارد البلاستيك" subtitle="الصنف يجب أن يكون من القائمة النشطة. إذا وُجدت عينات مرفوضة يلزم سبب رفض. نسبة القبول تُطلب فقط عند القرار مقبول بنسبة. إيقاف صنف أو سبب يبقي السجلات القديمة.">
       <div className="qms-plastic-toolbar">
-        <label><span className="qms-label">من تاريخ</span><input className="qms-input" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
-        <label><span className="qms-label">إلى تاريخ</span><input className="qms-input" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
+        <label><span className="qms-label">الشهر</span><input className="qms-input" type="month" value={selectedMonth} onChange={(event) => {
+          const month = event.target.value;
+          setSelectedMonth(month);
+          if (month) {
+            const range = monthBounds(month);
+            setDateFrom(range.from);
+            setDateTo(range.to);
+          }
+        }} /></label>
+        <label><span className="qms-label">من تاريخ</span><input className="qms-input" type="date" value={dateFrom} onChange={(event) => { setSelectedMonth(''); setDateFrom(event.target.value); }} /></label>
+        <label><span className="qms-label">إلى تاريخ</span><input className="qms-input" type="date" value={dateTo} onChange={(event) => { setSelectedMonth(''); setDateTo(event.target.value); }} /></label>
         <label><span className="qms-label">الشركة</span>
           <select className="qms-input" value={supplierFilter} onChange={(event) => setSupplierFilter(event.target.value)}>
             <option value="">كل الشركات</option>
@@ -190,9 +211,10 @@ export const QualityPlastic: React.FC = () => {
                 to: row.receivedDate > range.to ? row.receivedDate : range.to,
               }), { from: first.receivedDate, to: first.receivedDate });
               const count = await qualityPlasticService.importRows(parsed);
-              const rangeChanged = importedRange.from !== appliedRange.from || importedRange.to !== appliedRange.to;
+              const rangeChanged = !appliedRange || importedRange.from !== appliedRange.from || importedRange.to !== appliedRange.to;
               setDateFrom(importedRange.from);
               setDateTo(importedRange.to);
+              setSelectedMonth('');
               setSupplierFilter('');
               setProductFilter('');
               setQuery('');
@@ -224,10 +246,13 @@ export const QualityPlastic: React.FC = () => {
           }}
         >تحميل الأسباب الافتراضية</button>
       </div>
-      {!dateRangeValid ? <p className="qms-error" role="alert">حدد فترة صحيحة؛ تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.</p> : null}
+      {(dateFrom || dateTo) && !dateRangeValid ? <p className="qms-error" role="alert">أدخل تاريخ البداية والنهاية، ويجب ألا يكون تاريخ البداية بعد تاريخ النهاية.</p> : null}
       <div className="qms-row qms-incoming-range-actions">
-        <small className="qms-muted">الفترة المعروضة: {appliedRange.from} — {appliedRange.to}</small>
-        <button type="button" className="qms-btn qms-btn-primary" disabled={!dateRangeValid || !dateRangeChanged || loading} onClick={() => updateAppliedRange({ from: dateFrom, to: dateTo })}>تطبيق الفترة</button>
+        <small className="qms-muted">الفترة المعروضة: {appliedRange ? `${appliedRange.from} — ${appliedRange.to}` : 'كل الأيام'}</small>
+        <div className="qms-row">
+          <button type="button" className="qms-btn" disabled={(!appliedRange && !dateFrom && !dateTo) || loading} onClick={() => updateAppliedRange(null)}>عرض كل الأيام</button>
+          <button type="button" className="qms-btn qms-btn-primary" disabled={!dateRangeChanged || loading} onClick={() => updateAppliedRange({ from: dateFrom, to: dateTo })}>تطبيق الفترة</button>
+        </div>
       </div>
       <section className="qms-card" style={{ marginBottom: 12 }}>
         <div className="qms-row">
@@ -304,7 +329,7 @@ export const QualityPlastic: React.FC = () => {
       <section className="qms-card" style={{ marginBottom: 12 }}>
         <h2 className="qms-label">التحليل حسب المورد</h2>
         {summary.suppliers.length === 0 ? <p>لا يوجد وارد بلاستيك في هذه الفترة.</p> : (
-          <table className="qms-table">
+          <table className="qms-table qms-incoming-table">
             <thead><tr><th>المورد</th><th>السجلات</th><th>الكمية</th><th>المفحوص</th><th>المرفوض</th></tr></thead>
             <tbody>{summary.suppliers.map((row) => <tr key={row.supplier}><td>{row.supplier}</td><td>{row.records}</td><td>{row.quantity}</td><td>{row.inspected}</td><td>{row.rejected}</td></tr>)}</tbody>
           </table>
@@ -313,7 +338,7 @@ export const QualityPlastic: React.FC = () => {
       <section className="qms-card" style={{ marginBottom: 12 }}>
         <h2 className="qms-label">تكرار أسباب الرفض</h2>
         {summary.reasons.length === 0 ? <p>لا توجد أسباب رفض في هذه الفترة.</p> : (
-          <table className="qms-table">
+          <table className="qms-table qms-incoming-table">
             <thead><tr><th>السبب</th><th>عدد السجلات</th></tr></thead>
             <tbody>
               {summary.reasons.map((row) => (
@@ -333,10 +358,10 @@ export const QualityPlastic: React.FC = () => {
           ) : null}
         </div>
         <div className="qms-table-wrap" aria-busy={loading || importing}>
-          <table className="qms-table qms-plastic-receipts-table">
+          <table className="qms-table qms-incoming-table qms-plastic-receipts-table">
             <thead><tr>
-              {canDelete ? <th><input type="checkbox" checked={allVisibleSelected} disabled={saving || visibleIds.length === 0 || visibleIds.length > 400} aria-label="تحديد كل سجلات وارد البلاستيك الظاهرة" onChange={(event) => toggleVisibleSelection(event.currentTarget.checked)} /></th> : null}
-              <th>التاريخ</th><th>المورد</th><th>الصنف</th><th>الكمية</th><th>المفحوص</th><th>المرفوض</th><th>القرار</th><th></th>
+              {canDelete ?               <th><input type="checkbox" checked={allVisibleSelected} disabled={saving || visibleIds.length === 0 || visibleIds.length > 400} aria-label="تحديد كل سجلات وارد البلاستيك الظاهرة" onChange={(event) => toggleVisibleSelection(event.currentTarget.checked)} /></th> : null}
+              <th>التاريخ</th><th>المورد</th><th>الصنف</th><th>الكمية</th><th>المفحوص</th><th>المرفوض</th><th>القرار</th><th>الإجراءات</th>
             </tr></thead>
             <tbody>
               {sortedRows.map((row) => (
@@ -344,17 +369,19 @@ export const QualityPlastic: React.FC = () => {
                   {canDelete ? <td><input type="checkbox" checked={selectedIds.includes(row.id)} disabled={saving} aria-label={`تحديد سجل البلاستيك ${row.productName} بتاريخ ${row.receivedDate}`} onChange={(event) => toggleRowSelection(row.id, event.currentTarget.checked)} /></td> : null}
                   <td>{row.receivedDate}</td><td>{row.supplier}</td><td>{row.productName}</td><td>{row.quantity}</td><td>{row.inspectedSamples}</td><td>{row.rejectedSamples}</td><td>{row.finalDecision}{row.acceptedPercentage != null ? ` ${row.acceptedPercentage}٪` : ''}</td>
                   <td>
-                    {canManage ? <button type="button" className="qms-btn qms-btn-ghost" disabled={saving} onClick={() => { setEditingId(row.id); setForm({ supplier: row.supplier, receivedDate: row.receivedDate, productName: row.productName, partName: row.partName, quantity: row.quantity, inspectedSamples: row.inspectedSamples, rejectedSamples: row.rejectedSamples, reasonIds: row.reasonIds, notes: row.notes, finalDecision: row.finalDecision, acceptedPercentage: row.acceptedPercentage == null ? '' : String(row.acceptedPercentage) }); }}>تعديل</button> : null}
-                    {canDelete ? <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger" disabled={saving} onClick={() => {
-                      if (!window.confirm('هل تريد حذف سجل البلاستيك المحدد؟ لا يمكن التراجع عن هذا الإجراء.')) return;
-                      setSaving(true);
-                      void qualityPlasticService.remove(row.id).then(async () => {
-                        setSelectedIds((current) => current.filter((id) => id !== row.id));
-                        toast.success('تم حذف سجل البلاستيك');
-                        await load();
-                      }).catch((error: unknown) => toast.error(qualityUserMessage(error, 'تعذر الحذف')))
-                        .finally(() => setSaving(false));
-                    }}>حذف</button> : null}
+                    <div className="qms-incoming-row-actions">
+                      {canManage ? <button type="button" className="qms-btn qms-btn-ghost qms-incoming-row-action" aria-label={`تعديل سجل البلاستيك ${row.productName} بتاريخ ${row.receivedDate}`} title="تعديل" disabled={saving} onClick={() => { setEditingId(row.id); setForm({ supplier: row.supplier, receivedDate: row.receivedDate, productName: row.productName, partName: row.partName, quantity: row.quantity, inspectedSamples: row.inspectedSamples, rejectedSamples: row.rejectedSamples, reasonIds: row.reasonIds, notes: row.notes, finalDecision: row.finalDecision, acceptedPercentage: row.acceptedPercentage == null ? '' : String(row.acceptedPercentage) }); }}><Pencil size={16} aria-hidden="true" /><span>تعديل</span></button> : null}
+                      {canDelete ? <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger qms-incoming-row-action" aria-label={`حذف سجل البلاستيك ${row.productName} بتاريخ ${row.receivedDate}`} title="حذف" disabled={saving} onClick={() => {
+                        if (!window.confirm('هل تريد حذف سجل البلاستيك المحدد؟ لا يمكن التراجع عن هذا الإجراء.')) return;
+                        setSaving(true);
+                        void qualityPlasticService.remove(row.id).then(async () => {
+                          setSelectedIds((current) => current.filter((id) => id !== row.id));
+                          toast.success('تم حذف سجل البلاستيك');
+                          await load();
+                        }).catch((error: unknown) => toast.error(qualityUserMessage(error, 'تعذر الحذف')))
+                          .finally(() => setSaving(false));
+                      }}><Trash2 size={16} aria-hidden="true" /><span>حذف</span></button> : null}
+                    </div>
                   </td>
                 </tr>
               ))}
