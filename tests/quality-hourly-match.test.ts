@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { filterLinePulls, hourlyDefectRate, hourlyDefectText, hourlyInspectorSummary, hourlyProductionMatch, hourlySampleTotals, linePullDailySummary, linePullExportRows, linePullLineSummary, linePullPeriodBoards } from '../modules/quality/domain/samples.ts';
+import { buildProductionQualityContext } from '../modules/quality/domain/productionQuantity.ts';
 
 const totals = hourlySampleTotals([
   { sampleCount: 10, defectCount: 1 },
@@ -131,6 +132,37 @@ assert.equal(daily.periods[0]?.inspectors[1]?.reasons, 'لا توجد عيوب')
 assert.equal(daily.inspectors.find((row) => row.name === 'مراقب')?.samples, 11);
 assert.equal(daily.stations[0]?.samples, 15);
 assert.equal(daily.lines[0]?.defects, 2);
+const productionContext = buildProductionQualityContext({
+  reports: [{ date: '2026-11-01', lineId: 'l1', productId: 'p1', quantityProduced: 1000 }],
+  pulls: [
+    {
+      date: '2026-11-01',
+      lineId: 'l1',
+      productId: 'p1',
+      status: 'completed',
+      sampleCount: 20,
+      defectCount: 2,
+      defects: [{ reasonId: 'scratch', reasonLabel: 'خدش', count: 2 }],
+    },
+    {
+      date: '2026-11-01',
+      lineId: 'l1',
+      productId: 'p1',
+      status: 'pending',
+      sampleCount: 10,
+      defectCount: 0,
+    },
+  ],
+  date: '2026-11-01',
+  lineId: 'l1',
+  productId: 'p1',
+});
+assert.equal(productionContext.produced, 1000);
+assert.equal(productionContext.inspectedSamples, 20);
+assert.equal(productionContext.sampleSharePercent, 2);
+assert.equal(productionContext.defectRatePercent, 10);
+assert.equal(productionContext.pendingPullCount, 1);
+assert.equal(productionContext.defectDetails[0]?.reasonLabel, 'خدش');
 const additive = linePullLineSummary([{
   lineId: 'l1',
   lineName: 'خط 1',

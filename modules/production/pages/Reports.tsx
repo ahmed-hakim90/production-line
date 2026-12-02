@@ -190,6 +190,7 @@ import {
 import { cn } from '@/lib/utils';
 import { hideZeroForInput } from '@/lib/inputDisplayValue';
 import { useAppDirection } from '@/src/shared/ui/layout/useAppDirection';
+import { qualityProductionQuery } from '@/modules/quality/services/qualityProductionQuery';
 import {
   Dialog,
   DialogContent,
@@ -967,10 +968,48 @@ export const Reports: React.FC = () => {
   // Work order detail popup
   const [viewWOReport, setViewWOReport] = useState<ProductionReport | null>(null);
   const [viewQualityReport, setViewQualityReport] = useState<ProductionReport | null>(null);
+  const [productionQualityContext, setProductionQualityContext] = useState<
+    Awaited<ReturnType<typeof qualityProductionQuery.contextForReport>> | null
+  >(null);
+  const [productionQualityContextLoading, setProductionQualityContextLoading] = useState(false);
+  const [productionQualityContextError, setProductionQualityContextError] = useState('');
   const [selectedReportDrawer, setSelectedReportDrawer] = useState<ProductionReport | null>(null);
   const [linkedReportTransfers, setLinkedReportTransfers] = useState<InventoryTransferRequest[]>([]);
   const [reportDrawerTab, setReportDrawerTab] = useState<'summary' | 'cost' | 'notes'>('summary');
   const { tenantSlug } = useParams<{ tenantSlug?: string }>();
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!viewQualityReport) {
+      setProductionQualityContext(null);
+      setProductionQualityContextError('');
+      setProductionQualityContextLoading(false);
+      return;
+    }
+    if (!can('quality.reports.view')) {
+      setProductionQualityContext(null);
+      setProductionQualityContextError('ليس لديك صلاحية عرض بيانات الجودة.');
+      setProductionQualityContextLoading(false);
+      return;
+    }
+    setProductionQualityContextLoading(true);
+    setProductionQualityContextError('');
+    void qualityProductionQuery.contextForReport(
+      viewQualityReport.date,
+      viewQualityReport.lineId,
+      viewQualityReport.productId,
+    ).then((context) => {
+      if (!cancelled) setProductionQualityContext(context);
+    }).catch((error: unknown) => {
+      if (!cancelled) {
+        setProductionQualityContext(null);
+        setProductionQualityContextError(error instanceof Error ? error.message : 'تعذر تحميل ربط الإنتاج بالجودة.');
+      }
+    }).finally(() => {
+      if (!cancelled) setProductionQualityContextLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [viewQualityReport, can]);
   const [costDetailReport, setCostDetailReport] = useState<ProductionReport | null>(null);
 
   useEffect(() => {
@@ -6502,6 +6541,65 @@ export const Reports: React.FC = () => {
                     {qm.label}
                   </span>
                 </div>
+                {productionQualityContextLoading ? (
+                  <div className="rounded-[var(--border-radius-lg)] border border-[var(--color-border)] px-3 py-2 text-sm text-[var(--color-text-muted)]">
+                    جاري تحميل ربط الإنتاج بالجودة…
+                  </div>
+                ) : null}
+                {productionQualityContextError ? (
+                  <div className="rounded-[var(--border-radius-lg)] border border-[rgb(var(--color-danger)/0.25)] bg-[rgb(var(--color-danger)/0.1)] px-3 py-2 text-sm text-[rgb(var(--color-danger))]">
+                    {productionQualityContextError}
+                  </div>
+                ) : null}
+                {productionQualityContext ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <div className="p-3 rounded-[var(--border-radius-lg)] bg-[var(--color-bg)]/60">
+                        <p className="text-xs text-[var(--color-text-muted)]">إجمالي إنتاج الخط والمنتج</p>
+                        <p className="text-lg font-bold text-[var(--color-text)]">
+                          {productionQualityContext.produced == null ? 'لا يوجد تقرير' : formatNumber(productionQualityContext.produced)}
+                        </p>
+                      </div>
+                      <div className="p-3 rounded-[var(--border-radius-lg)] bg-[var(--color-bg)]/60">
+                        <p className="text-xs text-[var(--color-text-muted)]">العينات المفحوصة</p>
+                        <p className="text-lg font-bold text-primary">{formatNumber(productionQualityContext.inspectedSamples)}</p>
+                      </div>
+                      <div className="p-3 rounded-[var(--border-radius-lg)] bg-[var(--color-bg)]/60">
+                        <p className="text-xs text-[var(--color-text-muted)]">نسبة العينات من الإنتاج</p>
+                        <p className="text-lg font-bold text-primary">
+                          {productionQualityContext.sampleSharePercent == null ? '—' : `${productionQualityContext.sampleSharePercent}%`}
+                        </p>
+                      </div>
+                      <div className="p-3 rounded-[var(--border-radius-lg)] bg-[var(--color-bg)]/60">
+                        <p className="text-xs text-[var(--color-text-muted)]">العيوب / نسبة العيوب</p>
+                        <p className="text-lg font-bold text-[rgb(var(--color-danger))]">
+                          {formatNumber(productionQualityContext.defectCount)}
+                          {productionQualityContext.defectRatePercent == null ? '' : ` · ${productionQualityContext.defectRatePercent}%`}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+                      <div className="p-3 rounded-[var(--border-radius-lg)] border border-[var(--color-border)]">
+                        <p className="text-[var(--color-text-muted)]">حالة السحبات</p>
+                        <p className="font-bold text-[var(--color-text)]">
+                          مكتملة {formatNumber(productionQualityContext.completedPullCount)}
+                          {' · '}
+                          قيد الفحص {formatNumber(productionQualityContext.pendingPullCount)}
+                        </p>
+                      </div>
+                      <div className="p-3 rounded-[var(--border-radius-lg)] border border-[var(--color-border)]">
+                        <p className="text-[var(--color-text-muted)]">المشكلات المسجلة</p>
+                        <p className="font-bold text-[var(--color-text)]">
+                          {productionQualityContext.defectDetails.length === 0
+                            ? 'لا توجد عيوب مسجلة'
+                            : productionQualityContext.defectDetails
+                              .map((defect) => `${defect.reasonLabel} (${formatNumber(defect.count)})`)
+                              .join('، ')}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
                 {qs ? (
                   <>
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-3">

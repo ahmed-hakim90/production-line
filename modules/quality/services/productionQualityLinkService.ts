@@ -1,0 +1,305 @@
+import {
+  collection,
+  doc,
+  getDocs,
+  query,
+  runTransaction,
+  serverTimestamp,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { db } from '@/services/firebase';
+import {
+  activeTenantId,
+  assertQualityPermission,
+  auditQuality,
+  requireQualityDb,
+  stampTenant,
+} from './qualityGateway';
+
+export interface ProductionQualityTransferInput {
+  fromLineId: string;
+  toLineId: string;
+  fromProductId: string;
+  toProductId: string;
+  fromLineName: string;
+  toLineName: string;
+  fromProductName: string;
+  toProductName: string;
+  fromDate?: string;
+  toDate?: string;
+  deleteSourceLine: boolean;
+  deleteSourceProduct: boolean;
+}
+
+export interface ProductionQualityTransferResult {
+  updatedDocuments: number;
+  deletedSourceLine: boolean;
+  deletedSourceProduct: boolean;
+  targetLineId: string;
+  targetProductId: string;
+}
+
+export interface QualityPullTransferInput {
+  date: string;
+  fromLineId: string;
+  toLineId: string;
+  fromProductId: string;
+  toProductId: string;
+  fromLineName: string;
+  toLineName: string;
+  fromProductName: string;
+  toProductName: string;
+  deleteSource: boolean;
+}
+
+export interface QualityPullTransferResult {
+  transferredPulls: number;
+  transferredSamples: number;
+  transferredDefects: number;
+  deletedSource: boolean;
+}
+
+const LINKED_COLLECTIONS = [
+  'production_reports',
+  'production_plans',
+  'work_orders',
+  'quality_line_sample_pulls',
+  'quality_hourly_samples',
+  'quality_pallets',
+  'quality_scrap_reports',
+  'quality_second_sort_reports',
+  'quality_second_sort_returns',
+  'quality_injection_records',
+  'line_status',
+] as const;
+
+async function listTenantDocuments(collectionName: string): Promise<Array<{ id: string; data: Record<string, unknown> }>> {
+  requireQualityDb();
+  const snap = await getDocs(query(
+    collection(db, collectionName),
+    where('tenantId', '==', activeTenantId()),
+  ));
+  return snap.docs.map((item) => ({ id: item.id, data: item.data() as Record<string, unknown> }));
+}
+
+async function commitInBatches(
+  updates: Array<{ collectionName: string; id: string; patch: Record<string, unknown> }>,
+  deletes: Array<{ collectionName: string; id: string }>,
+) {
+  const operations = [
+    ...updates.map((item) => ({ type: 'update' as const, ...item })),
+    ...deletes.map((item) => ({ type: 'delete' as const, ...item })),
+  ];
+  for (let offset = 0; offset < operations.length; offset += 400) {
+    const batch = writeBatch(db);
+    operations.slice(offset, offset + 400).forEach((operation) => {
+      const ref = doc(db, operation.collectionName, operation.id);
+      if (operation.type === 'delete') batch.delete(ref);
+      else batch.update(ref, operation.patch);
+    });
+    await batch.commit();
+  }
+}
+
+export const productionQualityLinkService = {
+  async transferQualityPulls(input: QualityPullTransferInput): Promise<QualityPullTransferResult> {
+    assertQualityPermission('quality.settings.manage');
+    requireQualityDb();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error('اختر تاريخًا صحيحًا.');
+    if (!input.fromLineId || !input.toLineId || !input.fromProductId || !input.toProductId) {
+      throw new Error('اختر الخط والمنتج المصدرين والوجهة.');
+    }
+    if (input.fromLineId === input.toLineId && input.fromProductId === input.toProductId) {
+      throw new Error('الخط والمنتج المصدران هما نفس وجهة النقل.');
+    }
+
+    const tenantId = activeTenantId();
+    const pulls = await listTenantDocuments('quality_line_sample_pulls');
+    const selected = pulls.filter((row) =>
+      row.data.date === input.date
+      && row.data.lineId === input.fromLineId
+      && row.data.productId === input.fromProductId,
+    );
+    if (selected.length === 0) throw new Error('لا توجد سحبات عينات مطابقة لهذا اليوم والخط والمنتج.');
+
+    let transferredSamples = 0;
+    let transferredDefects = 0;
+    for (const pull of selected) {
+      transferredSamples += Math.max(
+        0,
+        Number(pull.data.sampleCount) || 0,
+      ) + (pull.data.sampleCountSemantics === 'base_plus_additional'
+        ? Math.max(0, Number(pull.data.additionalSampleCount) || 0)
+        : 0);
+      transferredDefects += Math.max(0, Number(pull.data.defectCount) || 0);
+    }
+
+    const copies: Array<{ sourceId: string; targetId: string }> = [];
+    for (let offset = 0; offset < selected.length; offset += 300) {
+      const batch = writeBatch(db);
+      for (const pull of selected.slice(offset, offset + 300)) {
+        const sourceRef = doc(db, 'quality_line_sample_pulls', pull.id);
+        const copyRef = doc(collection(db, 'quality_line_sample_pulls'));
+        copies.push({ sourceId: pull.id, targetId: copyRef.id });
+        batch.set(copyRef, stampTenant({
+          ...pull.data,
+          lineId: input.toLineId,
+          lineName: input.toLineName,
+          productId: input.toProductId,
+          productName: input.toProductName,
+          ...(input.deleteSource
+            ? { movedFromPullId: pull.id, movedAt: serverTimestamp() }
+            : { copiedFromPullId: pull.id, copiedAt: serverTimestamp() }),
+        }));
+        if (input.deleteSource) batch.delete(sourceRef);
+      }
+      await batch.commit();
+    }
+
+    for (const copy of copies) {
+      const defectsSnap = await getDocs(collection(db, 'quality_line_sample_pulls', copy.sourceId, 'defects'));
+      if (!defectsSnap.empty) {
+        const batch = writeBatch(db);
+        defectsSnap.docs.forEach((defect) => {
+          const targetRef = doc(db, 'quality_line_sample_pulls', copy.targetId, 'defects', defect.id);
+          batch.set(targetRef, { ...defect.data(), tenantId });
+          if (input.deleteSource) batch.delete(defect.ref);
+        });
+        await batch.commit();
+      }
+    }
+
+    if (input.deleteSource) {
+      await auditQuality('QUALITY_SET_POLICIES', 'نقل عينات وعيوب يومية مع حذف السحبات المصدر', {
+        date: input.date,
+        tenantId,
+        fromLineId: input.fromLineId,
+        toLineId: input.toLineId,
+        fromProductId: input.fromProductId,
+        toProductId: input.toProductId,
+        transferredPulls: selected.length,
+        transferredSamples,
+        transferredDefects,
+      });
+    } else {
+      await auditQuality('QUALITY_SET_POLICIES', 'نسخ ونقل عينات وعيوب يومية مع الاحتفاظ بالسجلات المصدر', {
+        date: input.date,
+        tenantId,
+        fromLineId: input.fromLineId,
+        toLineId: input.toLineId,
+        fromProductId: input.fromProductId,
+        toProductId: input.toProductId,
+        transferredPulls: selected.length,
+        transferredSamples,
+        transferredDefects,
+      });
+    }
+
+    return {
+      transferredPulls: selected.length,
+      transferredSamples,
+      transferredDefects,
+      deletedSource: input.deleteSource,
+    };
+  },
+
+  async transfer(input: ProductionQualityTransferInput): Promise<ProductionQualityTransferResult> {
+    assertQualityPermission('quality.settings.manage');
+    requireQualityDb();
+    if (!input.fromLineId || !input.toLineId || !input.fromProductId || !input.toProductId) {
+      throw new Error('اختر الخط والمنتج المصدرين والوجهة.');
+    }
+    if (input.fromLineId === input.toLineId && input.fromProductId === input.toProductId) {
+      throw new Error('الخط والمنتج المصدران هما نفس وجهة النقل.');
+    }
+    if ((input.deleteSourceLine || input.deleteSourceProduct) && (input.fromDate || input.toDate)) {
+      throw new Error('الحذف بعد الدمج متاح فقط عند نقل كل السجلات، وليس لتاريخ واحد.');
+    }
+
+    const tenantId = activeTenantId();
+    const updates: Array<{ collectionName: string; id: string; patch: Record<string, unknown> }> = [];
+
+    for (const collectionName of LINKED_COLLECTIONS) {
+      const rows = await listTenantDocuments(collectionName);
+      for (const row of rows) {
+        const lineMatches = input.fromLineId ? row.data.lineId === input.fromLineId : false;
+        const productMatches = input.fromProductId ? row.data.productId === input.fromProductId : false;
+        if (!lineMatches && !productMatches) continue;
+
+        const date = String(row.data.date || row.data.reportDate || row.data.targetDate || '');
+        if (input.fromDate && date && date < input.fromDate) continue;
+        if (input.toDate && date && date > input.toDate) continue;
+
+        const patch: Record<string, unknown> = {};
+        if (lineMatches) {
+          patch.lineId = input.toLineId;
+          if ('lineName' in row.data) patch.lineName = input.toLineName;
+        }
+        if (productMatches) {
+          patch.productId = input.toProductId;
+          if ('productName' in row.data) patch.productName = input.toProductName;
+          if ('productNameSnapshot' in row.data) patch.productNameSnapshot = input.toProductName;
+        }
+        if (Object.keys(patch).length > 0) {
+          updates.push({ collectionName, id: row.id, patch });
+        }
+      }
+    }
+
+    const settingsRef = doc(db, 'quality_settings', tenantId);
+    await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(settingsRef);
+      if (!snapshot.exists()) return;
+      const data = snapshot.data();
+      const tags = Array.isArray(data.qualityProductionTags) ? data.qualityProductionTags as Array<Record<string, unknown>> : [];
+      const mapped = tags.map((tag) => {
+        const next = { ...tag };
+        if (tag.lineId === input.fromLineId) {
+          next.lineId = input.toLineId;
+          next.lineName = input.toLineName;
+        }
+        if (tag.productId === input.fromProductId) {
+          next.productId = input.toProductId;
+          next.productName = input.toProductName;
+        }
+        return next;
+      });
+      transaction.set(settingsRef, stampTenant({ qualityProductionTags: mapped, updatedAt: serverTimestamp() }), { merge: true });
+    });
+
+    const deletes: Array<{ collectionName: string; id: string }> = [];
+    if (input.deleteSourceLine && input.fromLineId !== input.toLineId) {
+      deletes.push({ collectionName: 'production_lines', id: input.fromLineId });
+    }
+    if (input.deleteSourceProduct && input.fromProductId !== input.toProductId) {
+      deletes.push({ collectionName: 'products', id: input.fromProductId });
+    }
+
+    await commitInBatches(updates, deletes);
+    await auditQuality(
+      'QUALITY_SET_POLICIES',
+      input.deleteSourceLine || input.deleteSourceProduct
+        ? 'دمج ونقل ربط الإنتاج والجودة'
+        : 'نقل ربط الإنتاج والجودة مع الاحتفاظ بالمصدر',
+      {
+        fromLineId: input.fromLineId,
+        toLineId: input.toLineId,
+        fromProductId: input.fromProductId,
+        toProductId: input.toProductId,
+        fromDate: input.fromDate || '',
+        toDate: input.toDate || '',
+        deleteSourceLine: input.deleteSourceLine,
+        deleteSourceProduct: input.deleteSourceProduct,
+        updatedDocuments: updates.length,
+      },
+    );
+    return {
+      updatedDocuments: updates.length,
+      deletedSourceLine: input.deleteSourceLine,
+      deletedSourceProduct: input.deleteSourceProduct,
+      targetLineId: input.toLineId,
+      targetProductId: input.toProductId,
+    };
+  },
+};

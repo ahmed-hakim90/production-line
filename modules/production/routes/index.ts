@@ -52,6 +52,10 @@ const RoutingAnalyticsPage = lazyNamed(() => import('../routing/pages/RoutingAna
 const LineWorkerAssignment = lazyNamed(() => import('../pages/LineWorkerAssignment'), 'LineWorkerAssignment');
 const SupplyCyclesList = lazyNamed(() => import('../pages/SupplyCyclesList'), 'SupplyCyclesList');
 const SupplyCycleDetail = lazyNamed(() => import('../pages/SupplyCycleDetail'), 'SupplyCycleDetail');
+const ProductionQualityLink = lazyNamed(
+  () => import('../../quality/pages/ProductionQualityLink'),
+  'ProductionQualityLink',
+);
 
 export const PRODUCTION_ROUTES: AppRouteDef[] = [
   {
@@ -131,6 +135,7 @@ export const PRODUCTION_ROUTES: AppRouteDef[] = [
   { path: '/production/gate', permission: 'production.gate.register', component: ProductionGateEntry },
   { path: '/production/gate/analytics', permissionsAny: ['production.gate.analytics', 'production.gate.correct'], component: ProductionGateAnalytics },
   { path: '/reports', permission: 'reports.view', component: Reports },
+  { path: '/production/quality-link', permission: 'reports.view', component: ProductionQualityLink },
   { path: '/component-waste-reports', permission: 'reports.componentWaste.create', component: ComponentWasteReports },
   { path: '/supply-cycles', permission: 'supplyCycles.view', component: SupplyCyclesList },
   { path: '/supply-cycles/:cycleId', permission: 'supplyCycles.view', component: SupplyCycleDetail },

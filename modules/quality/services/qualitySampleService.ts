@@ -13,6 +13,7 @@ import {
   assertQualityPermission,
   auditQuality,
   currentQualityActor,
+  listByTenant,
   listByTenantDate,
   listByTenantDateRange,
   qmsChildCollection,
@@ -178,6 +179,11 @@ export const qualitySampleService = {
     assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view']);
     if (to < from) throw new Error('نطاق التاريخ غير صالح.');
     return listByTenantDateRange<QualityLinePull>(QMS_COLLECTIONS.LINE_PULLS, activeTenantId(), 'date', from, to);
+  },
+
+  async listAllPulls(): Promise<QualityLinePull[]> {
+    assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view']);
+    return listByTenant<QualityLinePull>(QMS_COLLECTIONS.LINE_PULLS, activeTenantId());
   },
 
   async createPull(input: {

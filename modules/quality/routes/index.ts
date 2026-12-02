@@ -13,6 +13,7 @@ const QualityCartons = lazyNamed(() => import('../pages/QualityCartons'), 'Quali
 const QualityPlastic = lazyNamed(() => import('../pages/QualityPlastic'), 'QualityPlastic');
 const QualityInjection = lazyNamed(() => import('../pages/QualityInjection'), 'QualityInjection');
 const QualitySettings = lazyNamed(() => import('../pages/QualitySettings'), 'QualitySettings');
+const ProductionQualityLink = lazyNamed(() => import('../pages/ProductionQualityLink'), 'ProductionQualityLink');
 
 const view: AppRouteDef['permission'] = 'quality.view';
 
@@ -26,6 +27,7 @@ export const QUALITY_ROUTES: AppRouteDef[] = [
   { path: '/quality/second-sort', permission: 'quality.secondSort.view', component: QualitySecondSort },
   { path: '/quality/second-sort-returns', permission: 'quality.secondSort.view', component: QualitySecondSortReturn },
   { path: '/quality/reports', permission: 'quality.reports.view', component: QualityReports },
+  { path: '/quality/production-link', permission: 'quality.reports.view', component: ProductionQualityLink },
   { path: '/quality/incoming/cartons', permission: 'quality.incoming.view', component: QualityCartons },
   { path: '/quality/incoming/plastic', permission: 'quality.incoming.view', component: QualityPlastic },
   { path: '/quality/injection', permission: 'quality.incoming.view', component: QualityInjection },
