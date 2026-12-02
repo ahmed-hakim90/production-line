@@ -44,19 +44,43 @@ export const QualitySummaries: React.FC = () => {
   const daily = useMemo(() => {
     const keys = new Map<string, { productName: string; lineId: string; productId: string; lineName: string }>();
     pallets.forEach((row) => keys.set(`${row.lineId}:${row.productId}`, { productName: row.productName, lineId: row.lineId, productId: row.productId, lineName: row.lineName }));
+    pulls.forEach((row) => keys.set(`${row.lineId}:${row.productId}`, { productName: row.productName, lineId: row.lineId, productId: row.productId, lineName: row.lineName }));
+    production.forEach((row) => {
+      const key = `${row.lineId}:${row.productId}`;
+      const existing = keys.get(key);
+      keys.set(key, {
+        productName: existing?.productName || row.productName || 'منتج غير معروف',
+        lineId: row.lineId,
+        productId: row.productId,
+        lineName: existing?.lineName || 'خط غير معروف',
+      });
+    });
     return [...keys.values()].map((key) => {
-      const related = pallets.filter((row) => row.lineId === key.lineId && row.productId === key.productId);
+      const relatedPulls = pulls.filter((row) => row.lineId === key.lineId && row.productId === key.productId);
       const produced = reportedProductionQuantity(production, date, key.lineId, key.productId);
+      const inspectedSamples = relatedPulls
+        .filter((row) => row.status === 'completed')
+        .reduce((sum, row) => sum + totalLinePullSampleCount(row), 0);
+      const defects = relatedPulls
+        .filter((row) => row.status === 'completed')
+        .reduce((sum, row) => sum + (Number(row.defectCount) || 0), 0);
+      const defectDetails = new Map<string, number>();
+      relatedPulls.forEach((row) => (row.defects || []).forEach((defect) => {
+        const label = defect.reasonLabel || 'عيب غير محدد';
+        defectDetails.set(label, (defectDetails.get(label) || 0) + (Number(defect.count) || 0));
+      }));
       return {
         ...key,
         produced,
-        lotQty: related.reduce((sum, row) => sum + row.quantityOnPallet, 0),
-        inspectedLots: related.filter((row) => row.inspectionStatus === 'تم الفحص').length,
-        waitingLots: related.filter((row) => row.inspectionStatus !== 'تم الفحص').length,
-        defects: related.reduce((sum, row) => sum + row.rejectedQuantity, 0),
+        inspectedSamples,
+        defects,
+        defectDetails: [...defectDetails.entries()].map(([label, count]) => ({ label, count })),
+        sampleShare: produced != null && produced > 0
+          ? Number(((inspectedSamples / produced) * 100).toFixed(2))
+          : null,
       };
     });
-  }, [pallets, production, date]);
+  }, [pallets, pulls, production, date]);
 
   const byLine = useMemo(() => {
     const names = new Map<string, string>();
@@ -177,11 +201,17 @@ export const QualitySummaries: React.FC = () => {
       {tab === 'daily' ? (
         <section className="qms-card">
           <table className="qms-table">
-            <thead><tr><th>الخط</th><th>المنتج</th><th>إنتاج التقارير</th><th>كمية البالتات</th><th>بالتات مفحوصة</th><th>بانتظار الفحص</th><th>عيوب</th></tr></thead>
+            <thead><tr><th>الخط</th><th>المنتج</th><th>إنتاج التقارير</th><th>العينات المفحوصة</th><th>نسبة العينات</th><th>عيوب الفحص</th><th>المشكلات</th></tr></thead>
             <tbody>
               {daily.map((row) => (
                 <tr key={`${row.lineId}-${row.productId}`}>
-                  <td>{row.lineName}</td><td>{row.productName}</td><td>{row.produced == null ? 'لا يوجد تقرير' : row.produced}</td><td>{row.lotQty}</td><td>{row.inspectedLots}</td><td>{row.waitingLots}</td><td>{row.defects}</td>
+                  <td>{row.lineName}</td>
+                  <td>{row.productName}</td>
+                  <td>{row.produced == null ? 'لا يوجد تقرير' : row.produced}</td>
+                  <td>{row.inspectedSamples}</td>
+                  <td>{row.sampleShare == null ? '—' : `${row.sampleShare}%`}</td>
+                  <td>{row.defects}</td>
+                  <td>{row.defectDetails.length === 0 ? 'لا توجد عيوب مسجلة' : row.defectDetails.map((defect) => `${defect.label} (${defect.count})`).join('، ')}</td>
                 </tr>
               ))}
             </tbody>

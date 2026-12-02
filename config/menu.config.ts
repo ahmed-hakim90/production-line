@@ -379,6 +379,7 @@ export const MENU_CONFIG: MenuGroup[] = [
         anyOfPermissions: ['production.gate.analytics', 'production.gate.correct'],
       },
       { key: 'reports', label: 'التقارير', icon: 'bar_chart', path: '/reports', permission: 'reports.view' },
+      { key: 'production-quality-link', label: 'ربط الإنتاج بالجودة', icon: 'compare_arrows', path: '/production/quality-link', permission: 'reports.view' },
       {
         key: 'routing-list',
         label: 'مسارات الإنتاج',
@@ -630,6 +631,7 @@ export const MENU_CONFIG: MenuGroup[] = [
       { key: 'quality-summaries', label: 'ملخصات الجودة', icon: 'monitoring', path: '/quality/summaries', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
       { key: 'quality-daily-line-summary', label: 'ملخص الخطوط اليومي', icon: 'bar_chart', path: '/quality/hourly-evaluation', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
       { key: 'quality-reports', label: 'تقارير الجودة', icon: 'print', path: '/quality/reports', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
+      { key: 'quality-production-link', label: 'ربط الإنتاج والجودة', icon: 'compare_arrows', path: '/quality/production-link', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
       { key: 'quality-settings', label: 'إعدادات الجودة', icon: 'tune', path: '/quality/settings', permission: 'quality.settings.view', sectionLabel: 'جودة الخطوط' },
       { key: 'quality-scrap', label: 'الهالك', icon: 'delete_sweep', path: '/quality/scrap', permission: 'quality.scrap.view', sectionLabel: 'جودة الهالك' },
       { key: 'quality-second-sort', label: 'الفرز الثاني', icon: 'fact_check', path: '/quality/second-sort', permission: 'quality.secondSort.view', sectionLabel: 'جودة الهالك' },
