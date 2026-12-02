@@ -589,6 +589,44 @@ await assertFails(inspector.collection('quality_line_sample_pulls').doc('pull-ok
   reasonLabel: 'خدش',
   count: 1,
 }));
+await assertFails(inspector.collection('quality_line_sample_pulls').doc('pull-transfer-copy').set({
+  tenantId: 'tenantA',
+  status: 'completed',
+  inspectorEmployeeId: 'emp-a',
+  inspectorName: 'مراقب',
+  lineId: 'line-2',
+  stationId: 'station-1',
+  copiedFromPullId: 'pull-ok',
+}));
+await assertSucceeds(manager.collection('quality_line_sample_pulls').doc('pull-transfer-copy').set({
+  tenantId: 'tenantA',
+  status: 'completed',
+  inspectorEmployeeId: 'emp-a',
+  inspectorName: 'مراقب',
+  lineId: 'line-2',
+  stationId: 'station-1',
+  copiedFromPullId: 'pull-ok',
+}));
+await assertFails(inspector.collection('quality_line_sample_pulls').doc('pull-transfer-copy').collection('defects').doc('scratch-copy').set({
+  tenantId: 'tenantA',
+  reasonId: 'scratch',
+  reasonLabel: 'خدش',
+  count: 1,
+}));
+await assertSucceeds(manager.collection('quality_line_sample_pulls').doc('pull-transfer-copy').collection('defects').doc('scratch-copy').set({
+  tenantId: 'tenantA',
+  reasonId: 'scratch',
+  reasonLabel: 'خدش',
+  count: 1,
+}));
+await assertFails(manager.collection('quality_line_sample_pulls').doc('pull-transfer-fake').set({
+  tenantId: 'tenantA',
+  status: 'completed',
+  inspectorEmployeeId: 'emp-a',
+  inspectorName: 'مراقب',
+  lineId: 'line-2',
+  stationId: 'station-1',
+}));
 await assertSucceeds(inspector.collection('quality_line_sample_pulls').doc('pull-ok').get());
 await assertSucceeds(manager.collection('quality_workers_assignments').doc('tenantA__emp-a').update({
   lineIds: [],

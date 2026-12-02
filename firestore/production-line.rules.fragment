@@ -2300,6 +2300,22 @@
         && parent.status != 'completed';
     }
 
+    // Admin transfer/copy of completed pulls must keep status + defects intact.
+    // Marker-only checks stay cheap so normal creates skip this path quickly.
+    function pl_qualityLinePullTransferMarker() {
+      return ('movedFromPullId' in request.resource.data && request.resource.data.movedFromPullId is string && request.resource.data.movedFromPullId.size() > 0)
+        || ('copiedFromPullId' in request.resource.data && request.resource.data.copiedFromPullId is string && request.resource.data.copiedFromPullId.size() > 0);
+    }
+
+    function pl_qualityLineDefectTransferParent(pullId) {
+      let parent = get(/databases/$(database)/documents/quality_line_sample_pulls/$(pullId)).data;
+      return parent.tenantId == request.resource.data.tenantId
+        && (
+          ('movedFromPullId' in parent && parent.movedFromPullId is string && parent.movedFromPullId.size() > 0)
+          || ('copiedFromPullId' in parent && parent.copiedFromPullId is string && parent.copiedFromPullId.size() > 0)
+        );
+    }
+
     function pl_qualityLineDefectDelete(pullId) {
       let parent = get(/databases/$(database)/documents/quality_line_sample_pulls/$(pullId)).data;
       return parent.tenantId == resource.data.tenantId
@@ -2431,6 +2447,7 @@
 
     match /quality_line_sample_pulls/{docId} {
       allow read: if pl_qualityRead();
+      allow create: if pl_qualityLinePullTransferMarker() && pl_qualityCreate() && pl_qualityCanManage();
       allow create: if pl_qualityCreate() && pl_qualityCanOpenLinePull()
         && request.resource.data.status == 'pending'
         && pl_qualityAssignedInspector(request.resource.data.inspectorEmployeeId)
@@ -2450,6 +2467,7 @@
       allow delete: if pl_qualityRead() && pl_qualityCanDelete();
       match /defects/{defectId} {
         allow read: if pl_qualityRead();
+        allow create: if pl_qualityCanManage() && pl_qualityLineDefectTransferParent(docId) && pl_qualityCreate();
         allow create: if pl_qualityCreate() && pl_qualityCanRecordDefects() && pl_qualityLineDefectOpen(docId);
         allow update: if pl_qualityCreate() && pl_qualityCanRecordDefects()
           && pl_qualityLineDefectOpen(docId)
