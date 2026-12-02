@@ -1,11 +1,13 @@
-import { addDoc, deleteDoc, getDocs, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { addDoc, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { assertIsoDate, assertRequiredText, assertSampleCount, resolveLinePullDecision, totalLinePullSampleCount, validateAdditionalInspectorAssignments } from '../domain/samples';
 import { assertSectorMatch, type QualitySector } from '../domain/sector';
 import { localTimeHm } from '../domain/time';
-import type { QualityAdditionalInspector, QualityDefectLine, QualityHourlySample, QualityLinePull, QualityPeriodStatus, QualityTechnician } from '../model';
+import type { QualityAdditionalInspector, QualityDefectLine, QualityHourlySample, QualityLinePull, QualityPeriodStatus, QualityStaffAssignment, QualityTechnician } from '../model';
 import { qualityStaffService } from './qualityStaffService';
 import { qualitySettingsService } from './qualitySettingsService';
+import { notificationService } from '@/services/notificationService';
+import { supervisorLineAssignmentService } from '@/modules/production/services/supervisorLineAssignmentService';
 import {
   QMS_COLLECTIONS,
   activeTenantId,
@@ -95,6 +97,73 @@ async function replaceChildDefects(
   });
   if (parentPatch) batch.update(qmsDoc(parentCollection, parentId), parentPatch);
   await batch.commit();
+}
+
+async function notifyPullStakeholders(input: {
+  pullId: string;
+  date: string;
+  lineId: string;
+  lineName: string;
+  productName: string;
+  sampleCount: number;
+  defectCount: number;
+  completed: boolean;
+  palletRejected: boolean;
+}) {
+  try {
+    const tenantId = activeTenantId();
+    const recipientIds = new Set<string>();
+
+    const assignment = await supervisorLineAssignmentService.getCurrentByLine(input.lineId, input.date);
+    if (assignment?.supervisorId) recipientIds.add(assignment.supervisorId);
+
+    for (const collectionName of ['production_lines', 'productionLines']) {
+      try {
+        const lineDoc = await getDoc(doc(db, collectionName, input.lineId));
+        if (lineDoc.exists()) {
+          const supervisorId = String(lineDoc.data()?.currentSupervisorId || '').trim();
+          if (supervisorId) recipientIds.add(supervisorId);
+          break;
+        }
+      } catch {
+        // Try the legacy line collection only as a fallback.
+      }
+    }
+
+    const qualityStaff = await listByTenant<QualityStaffAssignment>(QMS_COLLECTIONS.WORKERS, tenantId);
+    qualityStaff
+      .filter((staff) => staff.isActive !== false)
+      .filter((staff) => staff.lineIds.length === 0 || staff.lineIds.includes(input.lineId))
+      .forEach((staff) => {
+        if (staff.employeeId) recipientIds.add(staff.employeeId);
+      });
+
+    const title = input.completed
+      ? (input.palletRejected ? 'تم رفض سحبة جودة خط' : 'تم إكمال سحبة جودة خط')
+      : 'تم تسجيل سحبة فحص جديدة';
+    const status = input.completed
+      ? (input.palletRejected ? 'مرفوضة' : 'مقبولة')
+      : 'قيد الفحص';
+    const message = [
+      `${input.lineName} — ${input.productName}`,
+      `التاريخ ${input.date}`,
+      `${input.sampleCount} عينة`,
+      input.completed ? `${input.defectCount} عيب — ${status}` : 'بانتظار إكمال الفحص',
+    ].join(' · ');
+
+    await Promise.allSettled([...recipientIds].map((recipientId) =>
+      notificationService.create({
+        recipientId,
+        type: input.completed ? 'quality_report_updated' : 'quality_report_created',
+        title,
+        message,
+        referenceId: input.pullId,
+        isRead: false,
+      }),
+    ));
+  } catch (error) {
+    console.error('notifyPullStakeholders error:', error);
+  }
 }
 
 export const qualitySampleService = {
@@ -247,7 +316,7 @@ export const qualitySampleService = {
       throw new Error('حد الرفض يجب أن يكون عددًا صحيحًا غير سالب.');
     }
     const actor = currentQualityActor();
-    await addDoc(qmsCollection(QMS_COLLECTIONS.LINE_PULLS), stampTenant({
+    const pullRef = await addDoc(qmsCollection(QMS_COLLECTIONS.LINE_PULLS), stampTenant({
       moduleSource: 'qms',
       date: input.date,
       slotKey: input.slotKey,
@@ -285,6 +354,17 @@ export const qualitySampleService = {
     await auditQuality('QUALITY_RECORD_SAMPLE', 'تسجيل سحبة عينات خط', {
       lineId: input.lineId,
       sampleCount: input.sampleCount,
+    });
+    void notifyPullStakeholders({
+      pullId: pullRef.id,
+      date: input.date,
+      lineId: input.lineId,
+      lineName: input.lineName,
+      productName: input.productName,
+      sampleCount: input.sampleCount + additionalSampleCount,
+      defectCount: 0,
+      completed: false,
+      palletRejected: false,
     });
   },
 
@@ -436,6 +516,19 @@ export const qualitySampleService = {
       updatedByName: actor.name,
     });
     await auditQuality('QUALITY_RECORD_SAMPLE', 'إنهاء سحبة عينات خط', { pullId: id, palletRejected, decisionMode });
+    void notifyPullStakeholders({
+      pullId: id,
+      date: pull.date,
+      lineId: pull.lineId,
+      lineName: pull.lineName,
+      productName: pull.productName,
+      sampleCount: pull.sampleCount + (pull.sampleCountSemantics === 'base_plus_additional'
+        ? Number(pull.additionalSampleCount || 0)
+        : 0),
+      defectCount,
+      completed: true,
+      palletRejected,
+    });
     return { palletRejected, defectCount };
   },
 

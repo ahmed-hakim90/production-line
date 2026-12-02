@@ -136,6 +136,11 @@ export const NotificationBell: React.FC = () => {
       navigate(withTenantPath(tenantSlug, `/work-orders?highlight=${n.referenceId}`));
       return;
     }
+    if (n.type === 'quality_report_created' || n.type === 'quality_report_updated') {
+      setOpen(false);
+      navigate(withTenantPath(tenantSlug, '/quality/line-samples'));
+      return;
+    }
     if (n.type.startsWith('quality_report')) {
       setOpen(false);
       navigate(withTenantPath(tenantSlug, '/quality/reports'));
