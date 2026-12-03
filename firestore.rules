@@ -2285,6 +2285,40 @@ service cloud.firestore {
         || pl_hasErpPermission('quality.inspect');
     }
 
+    function pl_injectionCanRead() {
+      return pl_isSuperAdmin()
+        || pl_hasErpPermission('injection.view')
+        || pl_hasErpPermission('injection.settings.manage')
+        || pl_hasErpPermission('injection.production.create')
+        || pl_hasErpPermission('injection.production.edit')
+        || pl_hasErpPermission('injection.production.delete');
+    }
+
+    function pl_injectionSettingsManage() {
+      return pl_isSuperAdmin() || pl_hasErpPermission('injection.settings.manage');
+    }
+
+    function pl_injectionProductionCreate() {
+      return pl_isSuperAdmin() || pl_hasErpPermission('injection.production.create');
+    }
+
+    function pl_injectionProductionEdit() {
+      return pl_isSuperAdmin() || pl_hasErpPermission('injection.production.edit');
+    }
+
+    function pl_injectionProductionDelete() {
+      return pl_isSuperAdmin() || pl_hasErpPermission('injection.production.delete');
+    }
+
+    function pl_injectionShiftIsActive(tenantId, shiftName) {
+      let settingsPath = /databases/$(database)/documents/injection_settings/$(tenantId);
+      return exists(settingsPath)
+        ? get(settingsPath).data.tenantId == tenantId
+          && get(settingsPath).data.activeShiftNames is list
+          && shiftName in get(settingsPath).data.activeShiftNames
+        : shiftName in ['نهاري', 'ليلي'];
+    }
+
     function pl_qualityCanSecondSort() {
       return pl_isSuperAdmin()
         || pl_hasErpPermission('quality.secondSort.manage')
@@ -2712,9 +2746,66 @@ service cloud.firestore {
         && record.moduleSource == 'qms';
     }
 
+    function pl_injectionProductionRecordValid() {
+      let record = request.resource.data;
+      let machinePath = /databases/$(database)/documents/quality_injection_machines/$(record.machineId);
+      let itemPath = /databases/$(database)/documents/quality_injection_items/$(record.itemId);
+      return record.machineId is string
+        && record.machineId.size() > 0
+        && exists(machinePath)
+        && get(machinePath).data.tenantId == record.tenantId
+        && record.itemId is string
+        && record.itemId.size() > 0
+        && exists(itemPath)
+        && get(itemPath).data.tenantId == record.tenantId
+        && record.machineName is string
+        && record.machineName.size() > 0
+        && record.machineName.size() <= 80
+        && record.itemName is string
+        && record.itemName.size() > 0
+        && record.itemName.size() <= 150
+        && record.date is string
+        && record.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && record.shift is string
+        && record.shift.size() > 0
+        && record.shift.size() <= 80
+        && record.totalQuantity is int
+        && record.totalQuantity >= 0
+        && record.notes is string
+        && record.notes.size() <= 1000
+        && record.moduleSource == 'injection'
+        && record.createdByUid is string
+        && record.createdByUid.size() > 0
+        && record.createdByName is string
+        && record.updatedByUid == request.auth.uid
+        && record.updatedByName is string;
+    }
+
+    function pl_injectionProductionCatalogsCurrent() {
+      let record = request.resource.data;
+      let machinePath = /databases/$(database)/documents/quality_injection_machines/$(record.machineId);
+      let itemPath = /databases/$(database)/documents/quality_injection_items/$(record.itemId);
+      return exists(machinePath)
+        && exists(itemPath)
+        && get(machinePath).data.isActive == true
+        && get(machinePath).data.name == record.machineName
+        && get(itemPath).data.isActive == true
+        && get(itemPath).data.name == record.itemName;
+    }
+
+    function pl_injectionProductionCatalogSnapshotsStable() {
+      return request.resource.data.machineId == resource.data.machineId
+        && request.resource.data.machineName == resource.data.machineName
+        && request.resource.data.itemId == resource.data.itemId
+        && request.resource.data.itemName == resource.data.itemName;
+    }
+
     match /quality_injection_machines/{docId} {
-      allow read: if pl_qualityRead();
-      allow create: if pl_qualityCreate() && pl_qualityCanIncoming()
+      allow read: if pl_qualityRead() || (pl_injectionCanRead() && pl_sameTenantOrLegacyRead());
+      allow create: if (
+        (pl_qualityCreate() && pl_qualityCanIncoming())
+        || (pl_sameTenantWrite() && pl_injectionSettingsManage())
+      )
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 80
@@ -2723,17 +2814,25 @@ service cloud.firestore {
         && request.resource.data.nameKey.size() <= 160
         && request.resource.data.isActive == true;
       allow update: if (pl_sameTenantOrLegacyUpdate() || pl_superAdminTenantScopedUpdateOk())
-        && pl_qualityCanIncoming()
-        && request.resource.data.name == resource.data.name
-        && request.resource.data.nameKey == resource.data.nameKey
+        && (pl_qualityCanIncoming() || pl_injectionSettingsManage())
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.nameKey is string
+        && request.resource.data.nameKey.size() > 0
+        && request.resource.data.nameKey.size() <= 160
         && request.resource.data.isActive is bool
         && request.resource.data.tenantId == resource.data.tenantId;
-      allow delete: if pl_qualityRead() && pl_qualityCanIncoming();
+      allow delete: if (pl_qualityRead() && pl_qualityCanIncoming())
+        || (pl_injectionCanRead() && pl_injectionSettingsManage() && pl_sameTenantOrLegacyRead());
     }
 
     match /quality_injection_items/{docId} {
-      allow read: if pl_qualityRead();
-      allow create: if pl_qualityCreate() && pl_qualityCanIncoming()
+      allow read: if pl_qualityRead() || (pl_injectionCanRead() && pl_sameTenantOrLegacyRead());
+      allow create: if (
+        (pl_qualityCreate() && pl_qualityCanIncoming())
+        || (pl_sameTenantWrite() && pl_injectionSettingsManage())
+      )
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 150
@@ -2742,7 +2841,7 @@ service cloud.firestore {
         && request.resource.data.nameKey.size() <= 160
         && request.resource.data.isActive is bool;
       allow update: if (pl_sameTenantOrLegacyUpdate() || pl_superAdminTenantScopedUpdateOk())
-        && pl_qualityCanIncoming()
+        && (pl_qualityCanIncoming() || pl_injectionSettingsManage())
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 150
@@ -2751,23 +2850,74 @@ service cloud.firestore {
         && request.resource.data.nameKey.size() <= 160
         && request.resource.data.isActive is bool
         && request.resource.data.tenantId == resource.data.tenantId;
-      allow delete: if pl_qualityRead() && pl_qualityCanIncoming();
+      allow delete: if (pl_qualityRead() && pl_qualityCanIncoming())
+        || (pl_injectionCanRead() && pl_injectionSettingsManage() && pl_sameTenantOrLegacyRead());
     }
 
     match /quality_injection_records/{docId} {
       allow read: if pl_qualityRead();
       allow create: if pl_qualityCreate() && pl_qualityCanIncoming()
-        && request.resource.data.shift in ['نهاري', 'ليلي']
+        && pl_injectionShiftIsActive(request.resource.data.tenantId, request.resource.data.shift)
         && pl_qualityInjectionRecordValid();
       allow update: if (pl_sameTenantOrLegacyUpdate() || pl_superAdminTenantScopedUpdateOk())
         && pl_qualityCanIncoming()
         && (
-          request.resource.data.shift in ['نهاري', 'ليلي']
+          pl_injectionShiftIsActive(request.resource.data.tenantId, request.resource.data.shift)
           || request.resource.data.shift == resource.data.shift
         )
         && pl_qualityInjectionRecordValid()
         && request.resource.data.tenantId == resource.data.tenantId;
       allow delete: if pl_qualityRead() && pl_qualityCanDelete();
+    }
+
+    match /injection_settings/{tenantId} {
+      allow read: if pl_sameTenantOrLegacyRead() && (pl_injectionCanRead() || pl_qualityRead());
+      allow create: if pl_injectionSettingsManage()
+        && pl_isActiveUser()
+        && tenantId == pl_currentUserDoc().data.tenantId
+        && request.resource.data.tenantId == tenantId
+        && request.resource.data.shifts is list
+        && request.resource.data.shifts.size() > 0
+        && request.resource.data.shifts.size() <= 20
+        && request.resource.data.activeShiftNames is list
+        && request.resource.data.activeShiftNames.size() > 0
+        && request.resource.data.activeShiftNames.size() <= 20;
+      allow update: if pl_injectionSettingsManage()
+        && pl_sameTenantUpdate()
+        && tenantId == pl_currentUserDoc().data.tenantId
+        && request.resource.data.shifts is list
+        && request.resource.data.shifts.size() > 0
+        && request.resource.data.shifts.size() <= 20
+        && request.resource.data.activeShiftNames is list
+        && request.resource.data.activeShiftNames.size() > 0
+        && request.resource.data.activeShiftNames.size() <= 20;
+      allow delete: if false;
+    }
+
+    match /injection_production_records/{docId} {
+      allow read: if pl_injectionCanRead() && pl_sameTenantOrLegacyRead();
+      allow create: if pl_injectionProductionCreate()
+        && pl_sameTenantWrite()
+        && request.resource.data.createdByUid == request.auth.uid
+        && pl_injectionShiftIsActive(request.resource.data.tenantId, request.resource.data.shift)
+        && pl_injectionProductionCatalogsCurrent()
+        && pl_injectionProductionRecordValid();
+      allow update: if pl_injectionProductionEdit()
+        && pl_sameTenantUpdate()
+        && request.resource.data.tenantId == resource.data.tenantId
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.createdByName == resource.data.createdByName
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          pl_injectionProductionCatalogsCurrent()
+          || pl_injectionProductionCatalogSnapshotsStable()
+        )
+        && (
+          pl_injectionShiftIsActive(request.resource.data.tenantId, request.resource.data.shift)
+          || request.resource.data.shift == resource.data.shift
+        )
+        && pl_injectionProductionRecordValid();
+      allow delete: if pl_injectionProductionDelete() && pl_sameTenantOrLegacyRead();
     }
 
     match /quality_plastic_suppliers/{docId} {

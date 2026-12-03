@@ -90,6 +90,8 @@ export type Permission =
   | 'quality.scrap.view' | 'quality.scrap.manage'
   | 'quality.secondSort.view' | 'quality.secondSort.manage'
   | 'quality.incoming.view' | 'quality.incoming.manage'
+  | 'injection.view' | 'injection.settings.manage'
+  | 'injection.production.create' | 'injection.production.edit' | 'injection.production.delete'
   | 'quality.photos.view' | 'quality.photos.manage'
   | 'employeeDashboard.view'
   | 'selfService.view'
@@ -287,6 +289,17 @@ const PERMISSION_GROUPS_RAW: PermissionGroup[] = [
       { key: 'sparePartsRecall.create', label: 'إنشاء طلب سحب من مركز إلى الرئيسي' },
       { key: 'sparePartsRecall.confirm', label: 'تأكيد تسليم سحب قطع الغيار من المركز' },
       { key: 'sparePartsRecall.cancel', label: 'إلغاء طلب سحب قطع الغيار' },
+    ],
+  },
+  {
+    key: 'injection',
+    label: 'الحقن',
+    permissions: [
+      { key: 'injection.view', label: 'عرض قسم الحقن' },
+      { key: 'injection.settings.manage', label: 'إدارة ماكينات وأصناف وورديات الحقن' },
+      { key: 'injection.production.create', label: 'تسجيل إنتاج الحقن' },
+      { key: 'injection.production.edit', label: 'تعديل سجلات إنتاج الحقن' },
+      { key: 'injection.production.delete', label: 'حذف سجلات إنتاج الحقن' },
     ],
   },
   {
@@ -494,6 +507,7 @@ const PERMISSION_GROUP_ORDER: string[] = [
   'inventory',
   // Quality
   'quality',
+  'injection',
   // HR
   'hr',
   // Costs

@@ -25,6 +25,7 @@ import { CATALOG_ROUTES } from './modules/catalog/routes';
 import { PRODUCTION_ROUTES } from './modules/production/routes';
 import { MANUFACTURING_ROUTES } from './modules/manufacturing/routes';
 import { QUALITY_ROUTES } from './modules/quality/routes';
+import { INJECTION_ROUTES } from './modules/injection/routes';
 import { HR_ROUTES } from './modules/hr/routes';
 import { COST_ROUTES } from './modules/costs/routes';
 import { SYSTEM_ROUTES } from './modules/system/routes';
@@ -284,6 +285,7 @@ const PROTECTED_ROUTES: AppRouteDef[] = [
   ...PRODUCTION_ROUTES,
   ...MANUFACTURING_ROUTES,
   ...QUALITY_ROUTES,
+  ...INJECTION_ROUTES,
   ...HR_ROUTES,
   ...COST_ROUTES,
   ...ACCOUNTING_ROUTES,

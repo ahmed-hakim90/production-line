@@ -1,10 +1,11 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const dir = '/tmp/pl-quality-security-emu';
+const dir = resolve(tmpdir(), 'pl-quality-security-emu');
 const firestorePort = 8096;
 const storagePort = 9198;
 mkdirSync(dir, { recursive: true });
@@ -19,9 +20,17 @@ for (const file of ['firestore.rules', 'firestore.indexes.json', 'storage.rules'
 }
 
 console.log(`[quality-security] Firestore emulator port ${firestorePort}; Storage emulator port ${storagePort}`);
-const result = spawnSync(
-  'npx',
-  ['--yes', 'firebase-tools', 'emulators:exec', '--only', 'firestore,storage', `node ${resolve(root, 'tests/quality-security.rules.test.mjs')}`],
-  { cwd: dir, stdio: 'inherit' },
-);
-process.exit(result.status ?? 1);
+const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+const testCommand = `node ${resolve(root, 'tests/quality-security.rules.test.mjs')}`;
+try {
+  execSync(`${npx} --yes firebase-tools emulators:exec --only firestore,storage "${testCommand}"`, {
+    cwd: dir,
+    stdio: 'inherit',
+  });
+} catch (error) {
+  console.error(`[quality-security] Emulator test failed: ${error instanceof Error ? error.message : String(error)}`);
+  const status = error && typeof error === 'object' && 'status' in error
+    ? Number(error.status)
+    : 1;
+  process.exit(status || 1);
+}

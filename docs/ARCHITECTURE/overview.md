@@ -27,6 +27,7 @@ Feature code lives under `modules/<domain>/` (pages, services, usecases, routes,
 | `hr` | Employees, attendance, leave, loans, payroll, approvals, org |
 | `costs` | Cost centers, labor settings, assets, monthly costs |
 | `quality` | Inspections / CAPA / quality reports |
+| `injection` | Injection machines, shifts, items, and production records |
 | `repair` | Repair jobs / branches / treasury |
 | `system` | Roles, users, activity log, system settings |
 | `dashboards` | Admin / factory / employee portals |
@@ -35,6 +36,11 @@ Feature code lives under `modules/<domain>/` (pages, services, usecases, routes,
 Cross-cutting: `components/`, `shared/`, `services/` (legacy / shared), `lib/`, `config/menu.config.ts`.
 
 Layering rules: [dependency-rules.md](./dependency-rules.md).
+
+Injection and Quality Injection share the tenant-scoped `quality_injection_machines` and
+`quality_injection_items` catalogs. Editable shift options live in `injection_settings/{tenantId}`;
+each injection production submission is stored independently in
+`injection_production_records`. See [quality.c4](./quality.c4).
 
 ## Tenancy
 

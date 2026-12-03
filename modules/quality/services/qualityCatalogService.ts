@@ -5,6 +5,7 @@ import type { QualityNamedReason, QualitySecondSortReturn } from '../model';
 import {
   QMS_COLLECTIONS,
   activeTenantId,
+  assertAnyQualityPermission,
   assertQualityPermission,
   auditQuality,
   currentQualityActor,
@@ -24,10 +25,11 @@ interface CatalogSpec {
   manage: Permission;
   emptyMessage: string;
   duplicateMessage: string;
-  auditAction: 'QUALITY_SCRAP_REASON' | 'QUALITY_SECOND_SORT_REASON' | 'QUALITY_INCOMING_CATALOG';
+  auditAction: 'QUALITY_SCRAP_REASON' | 'QUALITY_SECOND_SORT_REASON' | 'QUALITY_INCOMING_CATALOG' | 'INJECTION_SETTINGS';
   auditLabel: string;
   trackActive?: boolean;
   maxLength?: number;
+  sharedInjectionCatalog?: boolean;
 }
 
 function sortByName<T extends { name: string }>(rows: T[]): T[] {
@@ -35,15 +37,36 @@ function sortByName<T extends { name: string }>(rows: T[]): T[] {
 }
 
 function nameCatalog(spec: CatalogSpec) {
+  const assertCatalogView = () => {
+    if (spec.sharedInjectionCatalog) {
+      assertAnyQualityPermission([
+        spec.view,
+        'injection.view',
+        'injection.settings.manage',
+        'injection.production.create',
+        'injection.production.edit',
+      ]);
+      return;
+    }
+    assertQualityPermission(spec.view);
+  };
+  const assertCatalogManage = () => {
+    if (spec.sharedInjectionCatalog) {
+      assertAnyQualityPermission(['quality.incoming.manage', 'injection.settings.manage']);
+      return;
+    }
+    assertQualityPermission(spec.manage);
+  };
+
   return {
     async list(): Promise<QualityNamedReason[]> {
-      assertQualityPermission(spec.view);
+      assertCatalogView();
       const rows = await listByTenant<QualityNamedReason>(spec.collectionName, activeTenantId());
       return sortByName(rows);
     },
 
     async create(name: string): Promise<void> {
-      assertQualityPermission(spec.manage);
+      assertCatalogManage();
       const label = normalizeNamedCatalogLabel(name, spec.emptyMessage, spec.maxLength);
       const nameKey = namedCatalogKey(label);
       const tenantId = activeTenantId();
@@ -69,7 +92,7 @@ function nameCatalog(spec: CatalogSpec) {
     },
 
     async rename(id: string, name: string): Promise<void> {
-      assertQualityPermission(spec.manage);
+      assertCatalogManage();
       const label = normalizeNamedCatalogLabel(name, spec.emptyMessage, spec.maxLength);
       const nameKey = namedCatalogKey(label);
       const current = await readQualityDoc<QualityNamedReason>(spec.collectionName, id);
@@ -92,14 +115,14 @@ function nameCatalog(spec: CatalogSpec) {
     },
 
     async remove(id: string): Promise<void> {
-      assertQualityPermission(spec.manage);
+      assertCatalogManage();
       const current = await readQualityDoc<QualityNamedReason>(spec.collectionName, id);
       await deleteDoc(qmsDoc(spec.collectionName, id));
       await auditQuality(spec.auditAction, `${spec.auditLabel}: حذف`, { id, name: current.name });
     },
 
     async removeMany(ids: string[]): Promise<number> {
-      assertQualityPermission(spec.manage);
+      assertCatalogManage();
       if (ids.length === 0) return 0;
       if (ids.length > 400) throw new Error('الحد الأقصى للحذف الجماعي هو 400 عنصر.');
       const uniqueIds = [...new Set(ids)];
@@ -118,7 +141,7 @@ function nameCatalog(spec: CatalogSpec) {
     },
 
     async setActive(id: string, isActive: boolean): Promise<void> {
-      assertQualityPermission(spec.manage);
+      assertCatalogManage();
       if (!spec.trackActive) throw new Error('هذه القائمة لا تدعم الإيقاف.');
       const current = await readQualityDoc<QualityNamedReason>(spec.collectionName, id);
       const actor = currentQualityActor();
@@ -259,10 +282,11 @@ export const qualityInjectionItemService = nameCatalog({
   manage: 'quality.incoming.manage',
   emptyMessage: 'اكتب اسم الصنف.',
   duplicateMessage: 'الصنف موجود بالفعل.',
-  auditAction: 'QUALITY_INCOMING_CATALOG',
+  auditAction: 'INJECTION_SETTINGS',
   auditLabel: 'صنف حقن',
   maxLength: 150,
   trackActive: true,
+  sharedInjectionCatalog: true,
 });
 
 export const qualityPlasticReasonService = nameCatalog({

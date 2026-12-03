@@ -58,6 +58,28 @@ await set('roles', 'tenantA-incoming-manager', {
     'quality.records.delete': true,
   },
 });
+await set('roles', 'tenantA-injection-viewer', {
+  tenantId: 'tenantA',
+  permissions: { 'injection.view': true },
+});
+await set('roles', 'tenantA-injection-manager', {
+  tenantId: 'tenantA',
+  permissions: {
+    'injection.view': true,
+    'injection.settings.manage': true,
+    'injection.production.create': true,
+    'injection.production.edit': true,
+    'injection.production.delete': true,
+  },
+});
+await set('roles', 'tenantA-injection-producer', {
+  tenantId: 'tenantA',
+  permissions: { 'injection.view': true, 'injection.production.create': true },
+});
+await set('roles', 'tenantA-injection-editor', {
+  tenantId: 'tenantA',
+  permissions: { 'injection.view': true, 'injection.production.edit': true },
+});
 await set('roles', 'tenantA-manager', {
   tenantId: 'tenantA',
   permissions: { 'quality.view': true, 'quality.settings.manage': true },
@@ -103,6 +125,10 @@ await user('qualityNoDefects', 'tenantA', 'tenantA-no-defects');
 await user('qualityViewer', 'tenantA', 'tenantA-viewer');
 await user('qualityIncomingViewer', 'tenantA', 'tenantA-incoming-viewer');
 await user('qualityIncomingManager', 'tenantA', 'tenantA-incoming-manager');
+await user('injectionViewer', 'tenantA', 'tenantA-injection-viewer');
+await user('injectionManager', 'tenantA', 'tenantA-injection-manager');
+await user('injectionProducer', 'tenantA', 'tenantA-injection-producer');
+await user('injectionEditor', 'tenantA', 'tenantA-injection-editor');
 await user('qualityManager', 'tenantA', 'tenantA-manager');
 await user('qualityCloser', 'tenantA', 'tenantA-closer');
 await user('qualityPhoto', 'tenantA', 'tenantA-photo');
@@ -132,6 +158,15 @@ await set('quality_settings', 'tenantA', {
       isActive: false,
     },
   ],
+});
+await set('injection_settings', 'tenantA', {
+  tenantId: 'tenantA',
+  shifts: [
+    { id: 'day', name: 'نهاري', isActive: true },
+    { id: 'night', name: 'ليلي', isActive: true },
+    { id: 'evening', name: 'مسائي', isActive: true },
+  ],
+  activeShiftNames: ['نهاري', 'ليلي', 'مسائي'],
 });
 await set('quality_reason_catalog', 'scratch', {
   tenantId: 'tenantA',
@@ -176,6 +211,10 @@ const noDefects = db('qualityNoDefects');
 const viewer = db('qualityViewer');
 const incomingViewer = db('qualityIncomingViewer');
 const incomingManager = db('qualityIncomingManager');
+const injectionViewer = db('injectionViewer');
+const injectionManager = db('injectionManager');
+const injectionProducer = db('injectionProducer');
+const injectionEditor = db('injectionEditor');
 const manager = db('qualityManager');
 const closer = db('qualityCloser');
 const stranger = db('qualityStranger');
@@ -304,6 +343,10 @@ await assertFails(legacy.collection('quality_injection_records').doc('injection-
   shift: 'وردية ثالثة',
 }));
 await assertSucceeds(incomingViewer.collection('quality_injection_records').doc('injection-valid').get());
+await assertSucceeds(incomingManager.collection('quality_injection_records').doc('injection-custom-shift').set({
+  ...injectionRecord,
+  shift: 'مسائي',
+}));
 await assertFails(incomingViewer.collection('quality_injection_records').doc('injection-valid').update({
   ...injectionRecord,
   totalQuantity: 900,
@@ -312,7 +355,7 @@ await assertFails(incomingViewer.collection('quality_injection_records').doc('in
 await assertSucceeds(incomingManager.collection('quality_injection_records').doc('injection-valid').delete());
 await assertFails(stranger.collection('quality_injection_records').doc('injection-valid').get());
 
-const injectionMachine = {
+const injectionProductionMachine = {
   tenantId: 'tenantA',
   name: 'ماكينة 12',
   nameKey: 'ماكينة 12',
@@ -353,6 +396,103 @@ await assertFails(incomingManager.collection('quality_injection_items').doc('ite
 }));
 await assertFails(incomingViewer.collection('quality_injection_items').doc('item-1').delete());
 await assertSucceeds(incomingManager.collection('quality_injection_items').doc('item-1').delete());
+
+await assertSucceeds(injectionManager.collection('injection_settings').doc('tenantA').get());
+await assertSucceeds(injectionManager.collection('injection_settings').doc('tenantA').update({
+  tenantId: 'tenantA',
+  shifts: [
+    { id: 'day', name: 'نهاري', isActive: true },
+    { id: 'night', name: 'ليلي', isActive: true },
+  ],
+  activeShiftNames: ['نهاري', 'ليلي'],
+}));
+await assertFails(injectionViewer.collection('injection_settings').doc('tenantA').update({
+  tenantId: 'tenantA',
+  shifts: [{ id: 'one', name: 'وردية ثالثة', isActive: true }],
+  activeShiftNames: ['وردية ثالثة'],
+}));
+await assertFails(other.collection('injection_settings').doc('tenantA').get());
+
+const injectionMachine = {
+  tenantId: 'tenantA',
+  name: 'ماكينة حقن 1',
+  nameKey: 'ماكينة حقن 1',
+  isActive: true,
+};
+const injectionProductionItem = {
+  tenantId: 'tenantA',
+  name: 'صنف حقن',
+  nameKey: 'صنف حقن',
+  isActive: true,
+};
+await assertSucceeds(injectionManager.collection('quality_injection_machines').doc('injection-machine').set(injectionProductionMachine));
+await assertSucceeds(injectionManager.collection('quality_injection_items').doc('injection-item').set(injectionProductionItem));
+await assertSucceeds(injectionViewer.collection('quality_injection_machines').doc('injection-machine').get());
+await assertSucceeds(injectionViewer.collection('quality_injection_items').doc('injection-item').get());
+await assertFails(injectionViewer.collection('quality_injection_machines').doc('unauthorized-machine').set(injectionProductionMachine));
+const injectionProductionRecord = {
+  tenantId: 'tenantA',
+  machineId: 'injection-machine',
+  machineName: 'ماكينة حقن 1',
+  itemId: 'injection-item',
+  itemName: 'صنف حقن',
+  date: '2026-11-25',
+  shift: 'نهاري',
+  totalQuantity: 1250,
+  notes: '',
+  moduleSource: 'injection',
+  createdAt: new Date('2026-11-25T08:00:00.000Z'),
+  updatedAt: new Date('2026-11-25T08:00:00.000Z'),
+  createdByUid: 'injectionManager',
+  createdByName: 'مسؤول الحقن',
+  updatedByUid: 'injectionManager',
+  updatedByName: 'مسؤول الحقن',
+};
+await assertSucceeds(injectionManager.collection('injection_production_records').doc('production-a').set(injectionProductionRecord));
+await assertSucceeds(injectionManager.collection('injection_production_records').doc('production-b').set(injectionProductionRecord));
+await assertSucceeds(injectionManager.collection('injection_production_records').doc('zero-output').set({
+  ...injectionProductionRecord,
+  totalQuantity: 0,
+}));
+await assertSucceeds(injectionViewer.collection('injection_production_records').doc('production-a').get());
+await assertFails(injectionProducer.collection('injection_production_records').doc('production-a').update({
+  ...injectionProductionRecord,
+  totalQuantity: 1400,
+}));
+await assertFails(injectionProducer.collection('injection_production_records').doc('production-a').delete());
+await assertSucceeds(injectionManager.collection('quality_injection_machines').doc('injection-machine').update({
+  tenantId: 'tenantA',
+  name: 'ماكينة حقن 1 مطورة',
+  nameKey: 'ماكينة حقن 1 مطورة',
+  isActive: false,
+}));
+await assertSucceeds(injectionManager.collection('injection_production_records').doc('production-a').update({
+  ...injectionProductionRecord,
+  totalQuantity: 1400,
+}));
+await assertSucceeds(injectionEditor.collection('injection_production_records').doc('production-b').update({
+  ...injectionProductionRecord,
+  totalQuantity: 1300,
+  updatedByUid: 'injectionEditor',
+  updatedByName: 'محرر الحقن',
+}));
+await assertSucceeds(injectionManager.collection('injection_production_records').doc('production-a').delete());
+await assertFails(injectionManager.collection('injection_production_records').doc('wrong-shift').set({
+  ...injectionProductionRecord,
+  shift: 'وردية غير معرفة',
+}));
+await assertFails(injectionManager.collection('injection_production_records').doc('inactive-machine').set({
+  ...injectionProductionRecord,
+  machineName: 'ماكينة حقن 1 مطورة',
+}));
+await assertFails(injectionManager.collection('injection_production_records').doc('spoofed-machine').set({
+  ...injectionProductionRecord,
+  machineName: 'ماكينة مزيفة',
+}));
+await assertFails(injectionManager.collection('injection_production_records').doc('cross-tenant').set({
+  ...injectionProductionRecord,
+  tenantId: 'tenantB',
+}));
 
 await assertSucceeds(viewer.collection('quality_saved_filters').doc('mine').set({
   tenantId: 'tenantA',

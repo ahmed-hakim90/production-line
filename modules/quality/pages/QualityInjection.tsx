@@ -5,7 +5,7 @@ import * as XLSX from 'xlsx';
 import { Check, Pencil, Power, Trash2 } from 'lucide-react';
 import { usePermission } from '@/utils/permissions';
 import { monthBounds } from '../domain/qualityAnalytics';
-import { INJECTION_SHIFTS, injectionRowsFromSheet, normalizeInjectionShift, parseIncomingDateRange, type InjectionQualityInput } from '../domain/incomingReceipt';
+import { injectionRowsFromSheet, parseIncomingDateRange, type InjectionQualityInput } from '../domain/incomingReceipt';
 import { localDateIso } from '../domain/time';
 import type { QualityInjectionMachine, QualityInjectionRecord, QualityNamedReason } from '../model';
 import { QmsPage } from '../qms/QmsChrome';
@@ -14,6 +14,8 @@ import { qualityInjectionService } from '../services/qualityIncomingService';
 import { qualityInjectionItemService } from '../services/qualityCatalogService';
 import { QualityNameCatalog } from '../components/QualityNameCatalog';
 import { filterInjectionRecordsByCriteria, type InjectionQuantityFilter, type InjectionShiftFilter } from '../domain/injectionRange';
+import { injectionService } from '@/modules/injection/services/injectionService';
+import type { InjectionShiftOption } from '@/modules/injection/model';
 
 const emptyRecord = {
   machineNumber: '',
@@ -42,6 +44,7 @@ export const QualityInjection: React.FC = () => {
   const [indexFallback, setIndexFallback] = useState(false);
   const [machines, setMachines] = useState<QualityInjectionMachine[]>([]);
   const [items, setItems] = useState<QualityNamedReason[]>([]);
+  const [shifts, setShifts] = useState<InjectionShiftOption[]>([]);
   const [selectedMachineIds, setSelectedMachineIds] = useState<string[]>([]);
   const [editingMachineId, setEditingMachineId] = useState('');
   const [editingMachineName, setEditingMachineName] = useState('');
@@ -65,15 +68,16 @@ export const QualityInjection: React.FC = () => {
   const activeMachines = machines.filter((machine) => machine.isActive !== false);
   const activeItems = items.filter((item) => item.isActive !== false);
   const editingRow = editingId ? rows.find((row) => row.id === editingId) : undefined;
-  const editingLegacyShift = editingRow !== undefined
-    && !INJECTION_SHIFTS.some((shift) => shift === normalizeInjectionShift(editingRow.shift));
+  const activeShifts = shifts.filter((shift) => shift.isActive).map((shift) => shift.name);
+  const editingLegacyShift = editingRow !== undefined && !activeShifts.includes(editingRow.shift);
   const selectedInactiveMachine = editingRow?.machineNumber === form.machineNumber
     && !activeMachines.some((machine) => machine.name === form.machineNumber);
   const selectedInactiveItem = editingRow?.itemName === form.itemName
     && !activeItems.some((item) => item.name === form.itemName);
   const machineValid = activeMachines.some((machine) => machine.name === form.machineNumber) || selectedInactiveMachine;
   const itemValid = activeItems.some((item) => item.name === form.itemName) || selectedInactiveItem;
-  const shiftValid = INJECTION_SHIFTS.some((shift) => shift === form.shift);
+  const shiftValid = activeShifts.includes(form.shift) || (editingLegacyShift && form.shift === editingRow?.shift);
+  const filterShifts = [...new Set([...shifts.map((shift) => shift.name), ...rows.map((row) => row.shift.trim())])];
 
   const updateAppliedRange = (range: { from: string; to: string } | null) => {
     setAppliedRange(range);
@@ -123,12 +127,14 @@ export const QualityInjection: React.FC = () => {
     setOptionsError('');
     try {
       if (canManage) await qualityInjectionService.ensureDefaultItems();
-      const [nextMachines, nextItems] = await Promise.all([
+      const [nextMachines, nextItems, nextShifts] = await Promise.all([
         qualityInjectionService.listMachines(true),
         qualityInjectionService.listItems(),
+        injectionService.listShifts(),
       ]);
       setMachines(nextMachines);
       setItems(nextItems);
+      setShifts(nextShifts);
       setOptionsReady(true);
     } catch (error) {
       setOptionsError(qualityUserMessage(error, 'تعذر تحميل قوائم الماكينات والورديات.'));
@@ -287,6 +293,7 @@ export const QualityInjection: React.FC = () => {
         if (!sheet) throw new Error('ملف Excel لا يحتوي على ورقة بيانات.');
         const parsed = injectionRowsFromSheet(
           XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' }),
+          { allowedShifts: activeShifts },
         );
         const count = await qualityInjectionService.importRows(parsed);
         toast.success(`تم استيراد ${count} سجل من متابعة جودة الحقن.`);
@@ -306,7 +313,7 @@ export const QualityInjection: React.FC = () => {
       machineNumber: row.machineNumber,
       itemName: row.itemName,
       date: row.date,
-      shift: normalizeInjectionShift(row.shift),
+      shift: row.shift,
       totalQuantity: row.totalQuantity,
       acceptedQuantity: row.acceptedQuantity,
       rejectedQuantity: row.rejectedQuantity,
@@ -353,12 +360,11 @@ export const QualityInjection: React.FC = () => {
               value={shiftFilter}
               onChange={(event) => {
                 setSelectedIds([]);
-                setShiftFilter(event.target.value === 'نهاري' || event.target.value === 'ليلي' ? event.target.value : 'all');
+                setShiftFilter(event.target.value === 'all' || filterShifts.includes(event.target.value) ? event.target.value : 'all');
               }}
             >
               <option value="all">كل الورديات</option>
-              <option value="نهاري">نهاري</option>
-              <option value="ليلي">ليلي</option>
+              {filterShifts.map((shift) => <option key={shift} value={shift}>{shift}</option>)}
             </select>
           </label>
           <label>
@@ -623,9 +629,10 @@ export const QualityInjection: React.FC = () => {
               onChange={(event) => setForm({ ...form, shift: event.target.value })}
             >
               <option value="">— اختر الوردية —</option>
-              {INJECTION_SHIFTS.map((shift) => <option key={shift} value={shift}>{shift}</option>)}
+              {activeShifts.map((shift) => <option key={shift} value={shift}>{shift}</option>)}
+              {editingLegacyShift && editingRow ? <option value={editingRow.shift}>{editingRow.shift} (سجل سابق)</option> : null}
             </select>
-            {editingLegacyShift ? <small className="qms-muted">الوردية المسجلة لهذا السجل لا تطابق الخيارين؛ اختر «نهاري» أو «ليلي» لحفظ التعديل.</small> : null}
+            {editingLegacyShift ? <small className="qms-muted">هذه الوردية غير نشطة حاليًا؛ يمكنك حفظها كما هي أو اختيار وردية نشطة.</small> : null}
           </label>
           <label>
             <span className="qms-label">إجمالي الكمية</span>

@@ -375,10 +375,14 @@ export function normalizeInjectionQualityRecord(data: {
   acceptedQuantity?: unknown;
   rejectedQuantity?: unknown;
   notes?: unknown;
-}, options: { allowLegacyShift?: boolean } = {}): InjectionQualityInput {
+}, options: { allowLegacyShift?: boolean; allowedShifts?: readonly string[] } = {}): InjectionQualityInput {
   const machineNumber = String(data.machineNumber ?? '').trim();
   const itemName = String(data.itemName ?? '').trim();
-  const shift = normalizeInjectionShift(data.shift);
+  const rawShift = String(data.shift ?? '').trim().replace(/\s+/g, ' ');
+  const allowedShifts = options.allowedShifts ?? INJECTION_SHIFTS;
+  const shift = options.allowLegacyShift || allowedShifts.includes(rawShift)
+    ? rawShift
+    : normalizeInjectionShift(rawShift);
   const notes = String(data.notes ?? '').trim();
   if (!machineNumber || machineNumber.length > 80) throw new Error('رقم الماكينة مطلوب وبحد أقصى 80 حرفًا');
   if (!itemName || itemName.length > 150) throw new Error('اسم الصنف مطلوب وبحد أقصى 150 حرفًا');
@@ -390,8 +394,8 @@ export function normalizeInjectionQualityRecord(data: {
   if (acceptedQuantity + rejectedQuantity !== totalQuantity) {
     throw new Error('إجمالي الكمية يجب أن يساوي مجموع الكمية المقبولة والمرفوضة');
   }
-  if (!INJECTION_SHIFTS.some((option) => option === shift) && !options.allowLegacyShift) {
-    throw new Error('اختر الوردية النهارية أو الليلية');
+  if (!allowedShifts.includes(shift) && !options.allowLegacyShift) {
+    throw new Error('اختر وردية نشطة من القائمة');
   }
   return {
     machineNumber,
@@ -445,7 +449,10 @@ function injectionSheetDate(value: unknown): string {
   return requireDate(excelSerialToIsoDate(value, 'تاريخ الإنتاج'), 'تاريخ الإنتاج');
 }
 
-export function injectionRowsFromSheet(rows: Array<Record<string, unknown>>): InjectionQualityInput[] {
+export function injectionRowsFromSheet(
+  rows: Array<Record<string, unknown>>,
+  options: { allowedShifts?: readonly string[] } = {},
+): InjectionQualityInput[] {
   if (rows.length === 0) throw new Error('لم يتم العثور على سجلات صالحة للاستيراد');
   const parsedRows: InjectionQualityInput[] = [];
   rows.forEach((row, index) => {
@@ -465,7 +472,7 @@ export function injectionRowsFromSheet(rows: Array<Record<string, unknown>>): In
       parsedRows.push(normalizeInjectionQualityRecord({
         ...mapped,
         date: injectionSheetDate(mapped.date),
-      }));
+      }, options));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'سجل غير صالح';
       throw new Error(`الصف ${index + 2}: ${message}`);

@@ -622,6 +622,15 @@ export const MENU_CONFIG: MenuGroup[] = [
     ],
   },
   {
+    key: 'injection',
+    label: 'الحقن',
+    icon: 'precision_manufacturing',
+    children: [
+      { key: 'injection-production', label: 'تسجيل إنتاج الحقن', icon: 'add_chart', path: '/injection', permission: 'injection.view' },
+      { key: 'injection-settings', label: 'إعدادات الحقن', icon: 'tune', path: '/injection/settings', permission: 'injection.view' },
+    ],
+  },
+  {
     key: 'quality',
     label: 'الجودة',
     icon: 'verified',

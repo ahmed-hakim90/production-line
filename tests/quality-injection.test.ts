@@ -33,6 +33,14 @@ assert.deepEqual(INJECTION_SHIFTS, ['نهاري', 'ليلي']);
 assert.equal(normalizeInjectionShift(' شيفت   نهاري '), 'نهاري');
 assert.equal(normalizeInjectionShift('شيفت ليلي'), 'ليلي');
 assert.equal(record.acceptedQuantity + record.rejectedQuantity, record.totalQuantity);
+assert.equal(
+  normalizeInjectionQualityRecord({ ...record, shift: 'مسائي' }, { allowedShifts: ['مسائي'] }).shift,
+  'مسائي',
+);
+assert.equal(
+  normalizeInjectionQualityRecord({ ...record, shift: 'مسائي' }, { allowedShifts: ['ليلي'], allowLegacyShift: true }).shift,
+  'مسائي',
+);
 const criteriaRecords = [
   { ...record, shift: 'شيفت نهاري', acceptedQuantity: 100, rejectedQuantity: 0 },
   { ...record, shift: 'ليلي', acceptedQuantity: 0, rejectedQuantity: 80 },
@@ -73,6 +81,16 @@ assert.equal(imported[0]?.date, '2026-11-22');
 assert.equal(imported[0]?.acceptedQuantity, 0);
 assert.equal(imported[0]?.rejectedQuantity, 420);
 assert.equal(imported[0]?.totalQuantity, 420);
+const customShiftImport = injectionRowsFromSheet([{
+  'رقم الماكينة': 'ماكينة رقم 4',
+  'اسم الصنف': 'فانوس 70',
+  'التاريخ': '2026-11-22',
+  'الوردية': 'مسائي',
+  'إجمالي الكمية': 10,
+  'الكمية المقبولة': 10,
+  'الكمية المرفوضة': 0,
+}], { allowedShifts: ['مسائي'] });
+assert.equal(customShiftImport[0]?.shift, 'مسائي');
 
 const acceptedWithMark = injectionRowsFromSheet([{
   'ملاحظات': 'لا يوجد',
@@ -120,7 +138,7 @@ assert.throws(() => normalizeInjectionQualityRecord({
 assert.throws(() => normalizeInjectionQualityRecord({
   ...record,
   shift: 'وردية ثالثة',
-}), /اختر الوردية النهارية أو الليلية/);
+}), /اختر وردية نشطة من القائمة/);
 assert.throws(() => injectionRowsFromSheet([{
   'رقم الماكينة': 'ماكينة 1',
   'اسم الصنف': 'صنف',
@@ -146,7 +164,7 @@ assert.match(injectionPage, /removeManyMachines/);
 assert.match(injectionPage, /onRemoveMany/);
 assert.match(injectionPage, /— اختر رقم الماكينة —/);
 assert.match(injectionPage, /— اختر الوردية —/);
-assert.match(injectionPage, /INJECTION_SHIFTS\.map/);
+assert.match(injectionPage, /activeShifts\.map/);
 assert.match(injectionPage, /تطبيق الفترة/);
 assert.match(injectionPage, /من تاريخ/);
 assert.match(injectionPage, /إلى تاريخ/);

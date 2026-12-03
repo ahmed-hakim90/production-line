@@ -10,6 +10,7 @@ model {
       capa = component 'الإجراءات التصحيحية والوقائية CAPA'
       qualityReports = component 'تقارير ومؤشرات الجودة'
       productionLink = component 'ربط الإنتاج بالجودة ونقل تاريخ الخط'
+      injectionQuality = component 'متابعة جودة قسم الحقن'
     }
     qualityServices = container 'خدمات الجودة' 'Firestore services and Firebase Functions' {
       inspectionService = component 'Inspection Service'
@@ -17,6 +18,16 @@ model {
       spcService = component 'SPC Analysis'
       printService = component 'Print Service'
       lineHistoryTransfer = component 'Callable لنقل تاريخ الخط'
+      injectionCatalogReader = component 'قارئ كتالوج الحقن والورديات المشتركة'
+    }
+    injectionDepartment = container 'قسم الحقن' 'React + TypeScript' {
+      productionEntry = component 'تسجيل إنتاج كل ماكينة'
+      settings = component 'إعداد الماكينات والأصناف والورديات'
+    }
+    injectionServices = container 'خدمات قسم الحقن' 'Tenant-scoped Firestore services' {
+      productionRecords = component 'Injection Production Service'
+      shiftSettings = component 'Injection Shift Settings Service'
+      sharedCatalogs = component 'Shared Machine and Item Catalogs'
     }
   }
 
@@ -26,6 +37,15 @@ model {
   qualityManager -> qualityModule.qualityWeb.qualityReports 'يراجع المؤشرات'
   qualityModule.qualityWeb -> qualityModule.qualityServices
   qualityModule.qualityWeb.productionLink -> qualityModule.qualityServices.lineHistoryTransfer 'يعاين ثم ينقل السجلات المرتبطة بالخط'
+  qualityModule.qualityWeb.injectionQuality -> qualityModule.qualityServices.injectionCatalogReader 'يقرأ الماكينات والأصناف والورديات من قسم الحقن'
+  qualityModule.qualityServices.injectionCatalogReader -> firebase.firestore 'كتالوجات الحقن وإعدادات الورديات؛ سجلات الجودة تبقى مستقلة'
+  qualityModule.injectionDepartment.productionEntry -> qualityModule.injectionServices.productionRecords
+  qualityModule.injectionDepartment.settings -> qualityModule.injectionServices.shiftSettings
+  qualityModule.injectionDepartment.settings -> qualityModule.injectionServices.sharedCatalogs
+  qualityModule.injectionServices.sharedCatalogs -> firebase.firestore 'quality_injection_machines و quality_injection_items'
+  qualityModule.injectionServices.shiftSettings -> firebase.firestore 'injection_settings/{tenantId}'
+  qualityModule.injectionServices.productionRecords -> firebase.firestore 'سجل مستقل لكل إدخال في injection_production_records'
+  qualityModule.injectionServices.sharedCatalogs -> qualityModule.qualityServices.injectionCatalogReader 'مصدر مشترك لقسم الجودة'
   qualityModule.qualityServices.lineHistoryTransfer -> firebase.firestore 'ينقل سجلات الإنتاج والجودة ويحدّث مراجع منع التكرار'
   qualityModule.qualityServices.inspectionService -> firebase.firestore 'الفحوص والعيوب وإعادة التشغيل'
   qualityModule.qualityServices.notificationService -> firebase.firestore 'إشعارات الأطراف المسؤولة'

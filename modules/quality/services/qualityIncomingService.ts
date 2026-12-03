@@ -1,12 +1,13 @@
 import { addDoc, deleteDoc, doc, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from '@/services/firebase';
-import { injectionMachineNumberKey, normalizeCartonReceipt, normalizeInjectionMachineNumber, normalizeInjectionQualityRecord, normalizeInjectionShift, normalizePlasticReceipt, prepareCartonImport, type CartonReceiptInput, type InjectionQualityInput, type PlasticReceiptInput } from '../domain/incomingReceipt';
+import { injectionMachineNumberKey, normalizeCartonReceipt, normalizeInjectionMachineNumber, normalizeInjectionQualityRecord, normalizePlasticReceipt, prepareCartonImport, type CartonReceiptInput, type InjectionQualityInput, type PlasticReceiptInput } from '../domain/incomingReceipt';
 import { namedCatalogKey, normalizeNamedCatalogLabel } from '../domain/namedCatalog';
 import { filterInjectionRecordsByDateRange, isMissingFirestoreIndexError } from '../domain/injectionRange';
 import type { QualityCartonReceipt, QualityInjectionMachine, QualityInjectionRecord, QualityNamedReason, QualityPlasticReceipt } from '../model';
 import {
   QMS_COLLECTIONS,
   activeTenantId,
+  assertAnyQualityPermission,
   assertQualityPermission,
   auditQuality,
   currentQualityActor,
@@ -18,6 +19,7 @@ import {
   readQualityDoc,
   stampTenant,
 } from './qualityGateway';
+import { injectionService } from '@/modules/injection/services/injectionService';
 
 function activeNamed(rows: QualityNamedReason[], name: string): QualityNamedReason | undefined {
   return rows.find((row) => row.name === name && row.isActive !== false);
@@ -317,7 +319,7 @@ export const qualityInjectionService = {
   },
 
   async listMachines(includeInactive = false): Promise<QualityInjectionMachine[]> {
-    assertQualityPermission('quality.incoming.view');
+    assertAnyQualityPermission(['quality.incoming.view', 'injection.view', 'injection.settings.manage', 'injection.production.create', 'injection.production.edit']);
     const machines = await listByTenant<QualityInjectionMachine>(QMS_COLLECTIONS.INJECTION_MACHINES, activeTenantId());
     return machines
       .filter((machine) => includeInactive || machine.isActive !== false)
@@ -325,7 +327,7 @@ export const qualityInjectionService = {
   },
 
   async saveMachineNumber(value: string): Promise<void> {
-    assertQualityPermission('quality.incoming.manage');
+    assertAnyQualityPermission(['quality.incoming.manage', 'injection.settings.manage']);
     const name = normalizeInjectionMachineNumber(value);
     const tenantId = activeTenantId();
     const nameKey = injectionMachineNumberKey(name);
@@ -354,11 +356,11 @@ export const qualityInjectionService = {
         updatedByName: actor.name,
       }));
     }
-    await auditQuality('QUALITY_INCOMING_RECEIPT', 'إضافة رقم ماكينة لمتابعة الحقن', { machineNumber: name });
+    await auditQuality('INJECTION_SETTINGS', 'إضافة ماكينة حقن', { machineNumber: name });
   },
 
   async setMachineActive(machine: QualityInjectionMachine, isActive: boolean): Promise<void> {
-    assertQualityPermission('quality.incoming.manage');
+    assertAnyQualityPermission(['quality.incoming.manage', 'injection.settings.manage']);
     const current = (await listByTenant<QualityInjectionMachine>(QMS_COLLECTIONS.INJECTION_MACHINES, activeTenantId()))
       .find((row) => row.id === machine.id);
     if (!current) throw new Error('رقم الماكينة غير موجود في الشركة الحالية.');
@@ -369,13 +371,13 @@ export const qualityInjectionService = {
       updatedByUid: actor.uid,
       updatedByName: actor.name,
     });
-    await auditQuality('QUALITY_INCOMING_RECEIPT', isActive ? 'تفعيل رقم ماكينة لمتابعة الحقن' : 'إيقاف رقم ماكينة لمتابعة الحقن', {
+    await auditQuality('INJECTION_SETTINGS', isActive ? 'تفعيل ماكينة حقن' : 'إيقاف ماكينة حقن', {
       machineNumber: current.name,
     });
   },
 
   async renameMachine(machineId: string, value: string): Promise<void> {
-    assertQualityPermission('quality.incoming.manage');
+    assertAnyQualityPermission(['quality.incoming.manage', 'injection.settings.manage']);
     const name = normalizeInjectionMachineNumber(value);
     const nameKey = injectionMachineNumberKey(name);
     const tenantId = activeTenantId();
@@ -390,16 +392,17 @@ export const qualityInjectionService = {
       updatedByUid: currentQualityActor().uid,
       updatedByName: currentQualityActor().name,
     });
+    await auditQuality('INJECTION_SETTINGS', 'تعديل ماكينة حقن', { machineId, machineNumber: name });
   },
 
   async removeMachine(machineId: string): Promise<void> {
-    assertQualityPermission('quality.incoming.manage');
+    assertAnyQualityPermission(['quality.incoming.manage', 'injection.settings.manage']);
     await readQualityDoc<QualityInjectionMachine>(QMS_COLLECTIONS.INJECTION_MACHINES, machineId);
     await deleteDoc(qmsDoc(QMS_COLLECTIONS.INJECTION_MACHINES, machineId));
   },
 
   async removeManyMachines(machineIds: string[]): Promise<number> {
-    assertQualityPermission('quality.incoming.manage');
+    assertAnyQualityPermission(['quality.incoming.manage', 'injection.settings.manage']);
     if (machineIds.length === 0) return 0;
     if (machineIds.length > 400) throw new Error('الحد الأقصى للحذف الجماعي هو 400 رقم ماكينة.');
     if (!db) throw new Error('خدمة البيانات غير متاحة.');
@@ -412,13 +415,13 @@ export const qualityInjectionService = {
   },
 
   async listItems(): Promise<QualityNamedReason[]> {
-    assertQualityPermission('quality.incoming.view');
+    assertAnyQualityPermission(['quality.incoming.view', 'injection.view', 'injection.settings.manage', 'injection.production.create', 'injection.production.edit']);
     const rows = await listByTenant<QualityNamedReason>(QMS_COLLECTIONS.INJECTION_ITEMS, activeTenantId());
     return rows.sort((left, right) => left.name.localeCompare(right.name, 'ar'));
   },
 
   async ensureDefaultItems(): Promise<void> {
-    assertQualityPermission('quality.incoming.manage');
+    assertAnyQualityPermission(['quality.incoming.manage', 'injection.settings.manage']);
     if (!db) throw new Error('خدمة البيانات غير متاحة.');
     const defaults = [
       'رمضان كريم', 'فانوس 47', 'فانوس 70', 'هلال فانوس كبير', 'هلال * نجمة نيو',
@@ -486,9 +489,12 @@ export const qualityInjectionService = {
     const previous = input.id
       ? await readQualityDoc<QualityInjectionRecord>(QMS_COLLECTIONS.INJECTION_RECORDS, input.id)
       : null;
-    const shift = normalizeInjectionShift(input.shift);
-    const allowLegacyShift = previous != null && normalizeInjectionShift(previous.shift) === shift;
-    const record = normalizeInjectionQualityRecord({ ...input, shift }, { allowLegacyShift });
+    const allowedShifts = await injectionService.listActiveShiftNames();
+    const shift = String(input.shift ?? '').trim().replace(/\s+/g, ' ');
+    const allowLegacyShift = previous != null
+      && !allowedShifts.includes(shift)
+      && String(previous.shift ?? '').trim().replace(/\s+/g, ' ') === shift;
+    const record = normalizeInjectionQualityRecord({ ...input, shift }, { allowLegacyShift, allowedShifts });
     const actor = currentQualityActor();
     const payload = stampTenant({
       moduleSource: 'qms' as const,
@@ -518,7 +524,8 @@ export const qualityInjectionService = {
     if (rows.length === 0) return 0;
     if (rows.length > 400) throw new Error('الحد الأقصى للاستيراد في المرة الواحدة هو 400 سجل');
     if (!db) throw new Error('خدمة البيانات غير متاحة.');
-    const prepared = rows.map((row) => normalizeInjectionQualityRecord(row));
+    const allowedShifts = await injectionService.listActiveShiftNames();
+    const prepared = rows.map((row) => normalizeInjectionQualityRecord(row, { allowedShifts }));
     const batch = writeBatch(db);
     const actor = currentQualityActor();
     prepared.forEach((record) => {
