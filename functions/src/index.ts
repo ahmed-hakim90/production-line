@@ -91,6 +91,7 @@ import {
   retryProductionReportProcessingHandler,
 } from './productionReportFast.js';
 import { closeWorkOrderHandler } from './workOrderClose.js';
+import { transferProductionLineHistoryHandler } from './productionLineHistoryTransfer.js';
 import {
   processProductionReportBackground,
   shouldProcessProductionReportUpdate,
@@ -2620,6 +2621,17 @@ export const closeWorkOrder = onCall(
     invoker: 'public',
   },
   wrapCallableUserSafe('تعذر إغلاق أمر الشغل.', closeWorkOrderHandler),
+);
+
+export const transferProductionLineHistory = onCall(
+  {
+    region: 'us-central1',
+    memory: '1GiB',
+    timeoutSeconds: 540,
+    cors: true,
+    invoker: 'public',
+  },
+  transferProductionLineHistoryHandler,
 );
 
 export const createProductionReportFast = onCall(

@@ -38,6 +38,22 @@ interface LineProductSummary {
   }>;
 }
 
+const lineHistoryCollectionLabels: Record<string, string> = {
+  production_reports: 'تقارير الإنتاج',
+  production_plans: 'خطط الإنتاج',
+  work_orders: 'أوامر التشغيل',
+  production_issue_orders: 'أوامر صرف الإنتاج',
+  production_attendance_records: 'سجلات العمال المرتبطة بالتقارير',
+  quality_line_sample_pulls: 'سحبات عينات الخط',
+  quality_hourly_samples: 'عينات الجودة الساعية',
+  quality_pallets: 'سجلات البالتات',
+  quality_line_period_statuses: 'حالات الفترات وسجلات التوقف',
+  quality_scrap_reports: 'تقارير الهوالك',
+  quality_second_sort_reports: 'تقارير الفرز الثاني',
+  quality_second_sort_returns: 'مرتجعات الفرز الثاني',
+  quality_injection_records: 'سجلات فحص الحقن',
+};
+
 function MultiFilterPicker(props: {
   options: Array<{ id: string; name: string }>;
   value: string[];
@@ -111,6 +127,16 @@ export const ProductionQualityLink: React.FC = () => {
   const [qualityTransferTargetLineId, setQualityTransferTargetLineId] = useState('');
   const [qualityTransferTargetProductId, setQualityTransferTargetProductId] = useState('');
   const [qualityTransferDeleteSource, setQualityTransferDeleteSource] = useState(false);
+  const [lineHistoryTransfer, setLineHistoryTransfer] = useState<{
+    lineId: string;
+    lineName: string;
+  } | null>(null);
+  const [lineHistoryTargetId, setLineHistoryTargetId] = useState('');
+  const [lineHistoryPreview, setLineHistoryPreview] = useState<
+    Awaited<ReturnType<typeof productionQualityLinkService.previewLineHistoryTransfer>> | null
+  >(null);
+  const [lineHistoryPreviewLoading, setLineHistoryPreviewLoading] = useState(false);
+  const [lineHistoryTransferring, setLineHistoryTransferring] = useState(false);
 
   const resolvedRange = useMemo(() => {
     if (filterMode === 'day') return { from: date, to: date };
@@ -367,6 +393,66 @@ export const ProductionQualityLink: React.FC = () => {
     }
   };
 
+  const openLineHistoryTransfer = (line: { lineId: string; lineName: string }) => {
+    if (readOnly) return;
+    setLineHistoryTransfer(line);
+    setLineHistoryTargetId(lines.find((item) => item.id !== line.lineId)?.id || '');
+    setLineHistoryPreview(null);
+  };
+
+  const reviewLineHistoryTransfer = async () => {
+    if (!lineHistoryTransfer || !lineHistoryTargetId) {
+      toast.error('اختر خط الوجهة أولًا.');
+      return;
+    }
+    setLineHistoryPreviewLoading(true);
+    setLineHistoryPreview(null);
+    try {
+      const preview = await productionQualityLinkService.previewLineHistoryTransfer({
+        fromLineId: lineHistoryTransfer.lineId,
+        toLineId: lineHistoryTargetId,
+      });
+      setLineHistoryPreview(preview);
+    } catch (previewError) {
+      toast.error(qualityUserMessage(previewError, 'تعذر مراجعة السجلات المرتبطة بالخط.'));
+    } finally {
+      setLineHistoryPreviewLoading(false);
+    }
+  };
+
+  const executeLineHistoryTransfer = async () => {
+    if (!lineHistoryTransfer || !lineHistoryPreview?.canTransfer) return;
+    if (lineHistoryPreview.totalDocuments === 0) {
+      toast.error('لا توجد سجلات مرتبطة بهذا الخط لنقلها.');
+      return;
+    }
+    if (!window.confirm(
+      `سيتم نقل ${lineHistoryPreview.totalDocuments.toLocaleString('ar-EG')} سجلًا من «${lineHistoryTransfer.lineName}» إلى «${lineHistoryPreview.targetLineName}» لكل التواريخ والمنتجات. لن تُحذف الكميات أو التفاصيل. هل تريد المتابعة؟`,
+    )) return;
+    setLineHistoryTransferring(true);
+    try {
+      const result = await productionQualityLinkService.transferLineHistory({
+        fromLineId: lineHistoryTransfer.lineId,
+        toLineId: lineHistoryTargetId,
+      });
+      toast.success(`تم نقل ${result.movedDocuments.toLocaleString('ar-EG')} سجلًا إلى ${result.targetLineName}.`);
+      setLineHistoryTransfer(null);
+      setLineHistoryPreview(null);
+      const [nextProduction, nextPulls] = await loadRange();
+      const completed = nextPulls.filter((row) => row.status === 'completed');
+      const detailed = completed.length > 0
+        ? await qualitySampleService.withPullDefects(completed)
+        : [];
+      const details = new Map(detailed.map((row) => [row.id, row.defects || []]));
+      setProduction(nextProduction);
+      setPulls(nextPulls.map((row) => ({ ...row, defects: details.get(row.id) || [] })));
+    } catch (transferError) {
+      toast.error(qualityUserMessage(transferError, 'تعذر نقل سجلات الخط.'));
+    } finally {
+      setLineHistoryTransferring(false);
+    }
+  };
+
   const exportExcel = () => {
     const lineRows = groupedLines.flatMap((line) => line.products.map((row) => ({
       'الخط': line.lineName,
@@ -535,9 +621,20 @@ export const ProductionQualityLink: React.FC = () => {
               <span className="qms-link-line-label">خط الإنتاج</span>
               <h2 className="qms-subtitle">{line.lineName}</h2>
             </div>
-            <span className="qms-link-line-count">
-              {line.products.length} {line.products.length === 1 ? 'منتج' : 'منتجات'}
-            </span>
+            <div className="qms-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <span className="qms-link-line-count">
+                {line.products.length} {line.products.length === 1 ? 'منتج' : 'منتجات'}
+              </span>
+              {canEdit ? (
+                <button
+                  type="button"
+                  className="qms-btn qms-btn-ghost qms-link-transfer-button"
+                  onClick={() => openLineHistoryTransfer(line)}
+                >
+                  نقل كل سجلات الخط
+                </button>
+              ) : null}
+            </div>
           </div>
           <div className="qms-link-product-grid">
             {line.products.map((row) => (
@@ -704,6 +801,112 @@ export const ProductionQualityLink: React.FC = () => {
               <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setQualityTransfer(null)}>إلغاء</button>
               <button type="button" className="qms-btn qms-btn-primary" disabled={transferring} onClick={() => void executeQualityTransfer()}>
                 {transferring ? 'جاري النقل…' : 'تنفيذ النقل'}
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+      {lineHistoryTransfer ? (
+        <div className="qms-link-transfer-overlay" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !lineHistoryTransferring) setLineHistoryTransfer(null);
+        }}>
+          <section className="qms-link-transfer-dialog" role="dialog" aria-modal="true" aria-labelledby="line-history-transfer-title">
+            <div className="qms-link-transfer-heading">
+              <div>
+                <span>نقل شامل للسجلات</span>
+                <h2 id="line-history-transfer-title">{lineHistoryTransfer.lineName}</h2>
+              </div>
+              <button
+                type="button"
+                className="qms-btn qms-btn-ghost"
+                disabled={lineHistoryTransferring}
+                onClick={() => setLineHistoryTransfer(null)}
+              >
+                إغلاق
+              </button>
+            </div>
+            <p className="qms-muted">
+              ينقل كل السجلات التاريخية لهذا الخط عبر المنتجات والتواريخ، بما فيها الإنتاج وأوامر التشغيل والصرف وسجلات الجودة. السجلات نفسها وتفاصيلها تظل محفوظة.
+            </p>
+            <label>
+              <span className="qms-label">خط الوجهة</span>
+              <MasterSelect
+                label=""
+                value={lineHistoryTargetId}
+                onChange={(value) => {
+                  setLineHistoryTargetId(value);
+                  setLineHistoryPreview(null);
+                }}
+                placeholder="اختر خط الوجهة"
+                emptyMessage="لا توجد خطوط أخرى"
+                options={lines
+                  .filter((item) => item.id !== lineHistoryTransfer.lineId)
+                  .map((item) => ({ value: item.id || '', label: item.name }))}
+              />
+            </label>
+            <div className="qms-link-transfer-actions">
+              <button
+                type="button"
+                className="qms-btn qms-btn-ghost"
+                disabled={!lineHistoryTargetId || lineHistoryPreviewLoading || lineHistoryTransferring}
+                onClick={() => void reviewLineHistoryTransfer()}
+              >
+                {lineHistoryPreviewLoading ? 'جاري مراجعة السجلات…' : 'مراجعة السجلات'}
+              </button>
+            </div>
+            {lineHistoryPreview ? (
+              <div className="qms-line-history-preview" aria-live="polite">
+                <strong>
+                  السجلات المطلوب نقلها: {lineHistoryPreview.totalDocuments.toLocaleString('ar-EG')}
+                </strong>
+                {lineHistoryPreview.totalDocuments > 0 ? (
+                  <ul>
+                    {Object.entries(lineHistoryPreview.documentCounts)
+                      .filter(([, count]) => count > 0)
+                      .map(([collectionName, count]) => (
+                        <li key={collectionName}>
+                          <span>{lineHistoryCollectionLabels[collectionName] || collectionName}</span>
+                          <b>{count.toLocaleString('ar-EG')}</b>
+                        </li>
+                      ))}
+                  </ul>
+                ) : <p className="qms-muted">لا توجد سجلات مرتبطة بهذا الخط.</p>}
+                {!lineHistoryPreview.canTransfer ? (
+                  <div className="qms-line-history-conflicts" role="alert">
+                    <strong>لا يمكن النقل قبل حل التعارضات التالية على خط الوجهة:</strong>
+                    {lineHistoryPreview.conflicts.pallets > 0 ? (
+                      <span>{lineHistoryPreview.conflicts.pallets} بالتة بنفس التاريخ والرقم.</span>
+                    ) : null}
+                    {lineHistoryPreview.conflicts.periodStatuses > 0 ? (
+                      <span>{lineHistoryPreview.conflicts.periodStatuses} حالة فترة لنفس اليوم والفترة.</span>
+                    ) : null}
+                    {lineHistoryPreview.conflicts.reportUniqueKeys > 0 ? (
+                      <span>{lineHistoryPreview.conflicts.reportUniqueKeys} تقرير إنتاج مكرر حسب قواعد منع التكرار.</span>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="qms-link-transfer-actions">
+              <button
+                type="button"
+                className="qms-btn qms-btn-ghost"
+                disabled={lineHistoryTransferring}
+                onClick={() => setLineHistoryTransfer(null)}
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                className="qms-btn qms-btn-primary"
+                disabled={
+                  lineHistoryTransferring
+                  || !lineHistoryPreview?.canTransfer
+                  || lineHistoryPreview.totalDocuments === 0
+                }
+                onClick={() => void executeLineHistoryTransfer()}
+              >
+                {lineHistoryTransferring ? 'جاري نقل كل السجلات…' : 'تنفيذ النقل'}
               </button>
             </div>
           </section>

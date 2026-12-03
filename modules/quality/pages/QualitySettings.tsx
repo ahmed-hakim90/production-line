@@ -1,7 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, GripVertical } from 'lucide-react';
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { usePermission } from '@/utils/permissions';
 import { STANDARD_AQL_LEVEL_II, type AqlPlanRange } from '../domain/aql';
 import type { QualitySector } from '../domain/sector';
@@ -16,6 +27,33 @@ import type {
 import { qualityUserMessage } from '../services/qualityGateway';
 import { qualitySettingsService } from '../services/qualitySettingsService';
 import { MasterSelect, QmsPage, useQualityMasters } from '../qms/QmsChrome';
+
+type SortableTagContentProps = Pick<ReturnType<typeof useSortable>, 'attributes' | 'listeners'>;
+
+function SortableProductionTagRow({
+  id,
+  disabled,
+  children,
+}: {
+  id: string;
+  disabled: boolean;
+  children: (props: SortableTagContentProps) => React.ReactNode;
+}) {
+  const sortable = useSortable({ id, disabled });
+  return (
+    <tr
+      ref={sortable.setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(sortable.transform),
+        transition: sortable.transition,
+      }}
+      data-dragging={sortable.isDragging || undefined}
+      className={sortable.isDragging ? 'relative z-10 opacity-60' : undefined}
+    >
+      {children(sortable)}
+    </tr>
+  );
+}
 
 export const QualitySettings: React.FC = () => {
   const { can } = usePermission();
@@ -48,6 +86,7 @@ export const QualitySettings: React.FC = () => {
   const [productionTagProductId, setProductionTagProductId] = useState('');
   const [productionTagSector, setProductionTagSector] = useState<QualitySector>('home');
   const [productionTagFilter, setProductionTagFilter] = useState<QualitySector | 'all'>('all');
+  const [productionTagReordering, setProductionTagReordering] = useState(false);
   const [stations, setStations] = useState<QualityStation[]>([]);
   const [slots, setSlots] = useState<QualitySampleSlot[]>([]);
   const [tags, setTags] = useState<QualitySectorTag[]>([]);
@@ -58,6 +97,10 @@ export const QualitySettings: React.FC = () => {
   const [planForm, setPlanForm] = useState<AqlPlanRange>({
     batchMin: 91, batchMax: 150, sampleSize: 20, acceptLimit: 2, rejectLimit: 3, aqlLevel: 'المستوى العام الثاني (Level II)', isActive: true,
   });
+  const productionTagSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
   const load = async () => {
     const [saved, policies, nextStations, hourlySlots, lineSlots, nextTags, nextReasons, nextTechnicians, nextProductionTags] = await Promise.all([
@@ -145,6 +188,27 @@ export const QualitySettings: React.FC = () => {
       await load();
     } catch (error) {
       toast.error(qualityUserMessage(error, 'تعذر الحفظ'));
+    }
+  };
+
+  const filteredProductionTags = productionTags.filter((tag) =>
+    productionTagFilter === 'all' || tag.sector === productionTagFilter);
+
+  const handleProductionTagDragEnd = async ({ active, over }: DragEndEvent) => {
+    if (!canManage || productionTagReordering || !over || active.id === over.id) return;
+    const from = filteredProductionTags.findIndex((tag) => tag.id === String(active.id));
+    const to = filteredProductionTags.findIndex((tag) => tag.id === String(over.id));
+    if (from < 0 || to < 0) return;
+
+    setProductionTagReordering(true);
+    try {
+      const orderedIds = arrayMove(filteredProductionTags, from, to).map((tag) => tag.id);
+      await save(
+        () => qualitySettingsService.reorderProductionTags(productionTagFilter, orderedIds),
+        'تم حفظ ترتيب الأوسمة',
+      );
+    } finally {
+      setProductionTagReordering(false);
     }
   };
 
@@ -488,19 +552,44 @@ export const QualitySettings: React.FC = () => {
             </button>
           ))}
         </div>
-        <table className="qms-table">
-          <thead><tr><th>الترتيب</th><th>الوسم</th><th>القسم</th><th>الحالة</th><th>الترتيب والحذف</th></tr></thead>
-          <tbody>
-            {productionTags
-              .filter((tag) => productionTagFilter === 'all' || tag.sector === productionTagFilter)
-              .map((tag, index, filteredTags) => (
-              <tr key={tag.id}>
+        <p className="qms-muted" aria-live="polite">
+          {productionTagReordering
+            ? 'جاري حفظ ترتيب الأوسمة…'
+            : 'اسحب الوسم من مقبض الترتيب، أو استخدم أسهم لوحة المفاتيح بعد التركيز عليه.'}
+        </p>
+        <DndContext
+          sensors={productionTagSensors}
+          collisionDetection={closestCenter}
+          onDragEnd={(event) => void handleProductionTagDragEnd(event)}
+        >
+          <SortableContext
+            items={filteredProductionTags.map((tag) => tag.id)}
+            strategy={verticalListSortingStrategy}
+          >
+            <table className="qms-table">
+              <thead><tr><th>الترتيب</th><th>الوسم</th><th>القسم</th><th>الحالة</th><th>الترتيب والحذف</th></tr></thead>
+              <tbody>
+                {filteredProductionTags.map((tag, index) => (
+              <SortableProductionTagRow key={tag.id} id={tag.id} disabled={!canManage || productionTagReordering}>
+                {({ attributes, listeners }) => (
+                <>
                 <td>{index + 1}</td>
                 <td>{tag.lineName} — {tag.productName}</td>
                 <td>{tag.sector === 'seria' ? 'السريا' : 'الأجهزة المنزلية'}</td>
                 <td>{tag.isActive === false ? 'موقوف' : 'نشط'}</td>
                 <td>{canManage ? (
                   <div className="qms-row">
+                    <button
+                      type="button"
+                      className="qms-btn qms-btn-ghost"
+                      disabled={productionTagReordering}
+                      title={`اسحب لإعادة ترتيب ${tag.lineName} — ${tag.productName}`}
+                      aria-label={`اسحب لإعادة ترتيب ${tag.lineName} — ${tag.productName}`}
+                      {...attributes}
+                      {...listeners}
+                    >
+                      <GripVertical size={16} aria-hidden="true" />
+                    </button>
                     <button type="button" className="qms-btn qms-btn-ghost" onClick={() => {
                       setProductionTagId(tag.id);
                       setProductionTagLineId(tag.lineId || '');
@@ -512,11 +601,9 @@ export const QualitySettings: React.FC = () => {
                     <button
                       type="button"
                       className="qms-btn qms-btn-ghost"
-                      disabled={index === 0}
+                      disabled={productionTagReordering || index === 0}
                       onClick={() => void save(async () => {
-                        const previous = filteredTags[index - 1];
-                        if (!previous) return;
-                        const ids = filteredTags.map((item) => item.id);
+                        const ids = filteredProductionTags.map((item) => item.id);
                         const from = ids.indexOf(tag.id);
                         const [moved] = ids.splice(from, 1);
                         ids.splice(from - 1, 0, moved);
@@ -526,9 +613,9 @@ export const QualitySettings: React.FC = () => {
                     <button
                       type="button"
                       className="qms-btn qms-btn-ghost"
-                      disabled={index === filteredTags.length - 1}
+                      disabled={productionTagReordering || index === filteredProductionTags.length - 1}
                       onClick={() => void save(async () => {
-                        const ids = filteredTags.map((item) => item.id);
+                        const ids = filteredProductionTags.map((item) => item.id);
                         const from = ids.indexOf(tag.id);
                         const [moved] = ids.splice(from, 1);
                         ids.splice(from + 1, 0, moved);
@@ -542,10 +629,14 @@ export const QualitySettings: React.FC = () => {
                     }}>حذف</button>
                   </div>
                 ) : null}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </>
+                )}
+              </SortableProductionTagRow>
+                ))}
+              </tbody>
+            </table>
+          </SortableContext>
+        </DndContext>
         {productionTags.length === 0 ? <p className="qms-muted">لم تتم إضافة أوسمة خطوط إنتاج بعد.</p> : null}
       </section>
       <section className="qms-card">

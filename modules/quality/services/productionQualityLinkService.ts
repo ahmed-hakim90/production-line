@@ -8,7 +8,8 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db } from '@/services/firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functionsClient, isConfigured } from '@/services/firebase';
 import {
   activeTenantId,
   assertQualityPermission,
@@ -60,6 +61,27 @@ export interface QualityPullTransferResult {
   deletedSource: boolean;
 }
 
+export interface ProductionLineHistoryTransferPreview {
+  sourceLineId: string;
+  targetLineId: string;
+  targetLineName: string;
+  documentCounts: Record<string, number>;
+  totalDocuments: number;
+  conflicts: {
+    pallets: number;
+    periodStatuses: number;
+    reportUniqueKeys: number;
+  };
+  canTransfer: boolean;
+}
+
+export interface ProductionLineHistoryTransferResult {
+  ok: true;
+  movedDocuments: number;
+  targetLineId: string;
+  targetLineName: string;
+}
+
 const LINKED_COLLECTIONS = [
   'production_reports',
   'production_plans',
@@ -103,6 +125,36 @@ async function commitInBatches(
 }
 
 export const productionQualityLinkService = {
+  async previewLineHistoryTransfer(input: {
+    fromLineId: string;
+    toLineId: string;
+  }): Promise<ProductionLineHistoryTransferPreview> {
+    assertQualityPermission('quality.settings.manage');
+    requireQualityDb();
+    if (!isConfigured || !functionsClient) throw new Error('خدمة البيانات غير متاحة.');
+    const callable = httpsCallable<
+      { mode: 'preview'; fromLineId: string; toLineId: string },
+      ProductionLineHistoryTransferPreview
+    >(functionsClient, 'transferProductionLineHistory', { timeout: 540_000 });
+    const result = await callable({ mode: 'preview', ...input });
+    return result.data;
+  },
+
+  async transferLineHistory(input: {
+    fromLineId: string;
+    toLineId: string;
+  }): Promise<ProductionLineHistoryTransferResult> {
+    assertQualityPermission('quality.settings.manage');
+    requireQualityDb();
+    if (!isConfigured || !functionsClient) throw new Error('خدمة البيانات غير متاحة.');
+    const callable = httpsCallable<
+      { mode: 'transfer'; fromLineId: string; toLineId: string },
+      ProductionLineHistoryTransferResult
+    >(functionsClient, 'transferProductionLineHistory', { timeout: 540_000 });
+    const result = await callable({ mode: 'transfer', ...input });
+    return result.data;
+  },
+
   async transferQualityPulls(input: QualityPullTransferInput): Promise<QualityPullTransferResult> {
     assertQualityPermission('quality.settings.manage');
     requireQualityDb();

@@ -1168,6 +1168,29 @@
   justify-content: flex-end;
   margin-top: 12px;
 }
+.qms-line-history-preview {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  border: 1px solid #dbe3ef;
+  border-radius: 10px;
+  background: #f8fafc;
+  padding: 10px;
+  color: #334155;
+  font-size: 0.76rem;
+}
+.qms-line-history-preview > strong { color: #1e293b; }
+.qms-line-history-preview ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.qms-line-history-preview li { display: flex; justify-content: space-between; gap: 10px; }
+.qms-line-history-conflicts {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #fecaca;
+  border-radius: 9px;
+  background: #fff1f2;
+  padding: 8px;
+  color: #991b1b;
+}
 @media (max-width: 1100px) {
   .qms-link-kpis { grid-template-columns: repeat(3, minmax(120px, 1fr)); }
 }

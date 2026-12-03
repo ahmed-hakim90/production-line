@@ -36,6 +36,7 @@ import { createCustomerServiceRequestHandler, customerPortalLoginHandler, getCus
 import { getCustomerFinancialAnalyticsHandler } from './customerFinancialAnalytics.js';
 import { createProductionReportFastHandler, retryProductionReportProcessingHandler, } from './productionReportFast.js';
 import { closeWorkOrderHandler } from './workOrderClose.js';
+import { transferProductionLineHistoryHandler } from './productionLineHistoryTransfer.js';
 import { processProductionReportBackground, shouldProcessProductionReportUpdate, } from './productionReportBackground.js';
 initializeApp();
 const db = getFirestore();
@@ -1965,6 +1966,13 @@ export const closeWorkOrder = onCall({
     cors: true,
     invoker: 'public',
 }, wrapCallableUserSafe('تعذر إغلاق أمر الشغل.', closeWorkOrderHandler));
+export const transferProductionLineHistory = onCall({
+    region: 'us-central1',
+    memory: '1GiB',
+    timeoutSeconds: 540,
+    cors: true,
+    invoker: 'public',
+}, transferProductionLineHistoryHandler);
 export const createProductionReportFast = onCall({
     region: 'us-central1',
     memory: '512MiB',

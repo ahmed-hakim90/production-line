@@ -11,6 +11,7 @@ import type {
   QualityTechnician,
 } from '../model';
 import type { QualitySector } from '../domain/sector';
+import { applyProductionTagOrder } from '../domain/productionTagOrder';
 import {
   QMS_COLLECTIONS,
   activeTenantId,
@@ -450,6 +451,8 @@ export const qualitySettingsService = {
     await updateSettingsArray<QualityProductionTag>('qualityProductionTags', (tags) => {
       if (!tags.some((tag) => tag.id === id)) throw new Error('وسم خط الإنتاج غير موجود.');
       return tags
+        .slice()
+        .sort((a, b) => a.displayOrder - b.displayOrder)
         .filter((tag) => tag.id !== id)
         .map((tag, index) => ({ ...tag, displayOrder: index + 1 }));
     });
@@ -459,22 +462,7 @@ export const qualitySettingsService = {
   async reorderProductionTags(sector: QualitySector | 'all', orderedIds: string[]): Promise<void> {
     assertQualityPermission('quality.settings.manage');
     await updateSettingsArray<QualityProductionTag>('qualityProductionTags', (tags) => {
-      const byId = new Map(tags.map((tag) => [tag.id, tag]));
-      const reorderedVisible = orderedIds
-        .map((id) => byId.get(id))
-        .filter((tag): tag is QualityProductionTag => Boolean(tag));
-      const remaining = tags.filter((tag) =>
-        (sector === 'all' || tag.sector === sector)
-        && !reorderedVisible.some((item) => item.id === tag.id));
-      const visible = [...reorderedVisible, ...remaining];
-      const combined = sector === 'all'
-        ? visible
-        : [
-          ...visible,
-          ...tags.filter((tag) => tag.sector !== sector),
-        ];
-      const orderMap = new Map(combined.map((tag, index) => [tag.id, index + 1]));
-      return tags.map((tag) => ({ ...tag, displayOrder: orderMap.get(tag.id) || tag.displayOrder || 1 }));
+      return applyProductionTagOrder(tags, sector, orderedIds);
     });
     await auditQuality('QUALITY_SET_POLICIES', 'تغيير ترتيب أوسمة خطوط الإنتاج', { sector, orderedIds });
   },

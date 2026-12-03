@@ -6,6 +6,7 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, isConfigured } from '../../auth/services/firebase';
 import { FirestoreProductionLine } from '../../../types';
@@ -79,6 +80,22 @@ export const lineService = {
       console.error('lineService.update error:', error);
       throw error;
     }
+  },
+
+  async reorder(ids: string[]): Promise<void> {
+    if (!isConfigured) throw new Error('خدمة البيانات غير متاحة.');
+    if (ids.length > 500) throw new Error('عدد الخطوط يتجاوز الحد المسموح لإعادة الترتيب دفعة واحدة.');
+    const lineIds = ids.map((id) => id.trim());
+    if (lineIds.some((id) => !id) || new Set(lineIds).size !== lineIds.length) {
+      throw new Error('قائمة الخطوط غير صالحة لإعادة الترتيب.');
+    }
+    if (lineIds.length === 0) return;
+
+    const batch = writeBatch(db);
+    lineIds.forEach((id, index) => {
+      batch.update(doc(db, COLLECTION, id), { sortOrder: index + 1 });
+    });
+    await batch.commit();
   },
 
   async delete(id: string): Promise<void> {

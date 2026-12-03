@@ -1,5 +1,17 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { GripVertical } from 'lucide-react';
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { useTenantNavigate } from '@/lib/useTenantNavigate';
 import { useAppStore } from '../../../store/useAppStore';
 import { Badge, Button } from '../components/UI';
@@ -8,6 +20,7 @@ import { ProductionLineStatus, FirestoreProductionLine } from '../../../types';
 import type { LineWorkerAssignment } from '../../../types';
 import { useResourcePermission } from '@/utils/useResourcePermission';
 import { lineAssignmentService } from '../../../services/lineAssignmentService';
+import { lineService } from '../services/lineService';
 import { supervisorLineAssignmentService } from '../services/supervisorLineAssignmentService';
 import { ModuleOpsPageShell } from '@/modules/dashboards/components/ModuleOpsPageShell';
 import { OpsDashPanel } from '@/modules/dashboards/components/OperationsDashboardBoard';
@@ -18,6 +31,7 @@ import { PageContentSkeleton } from '@/src/shared/ui/skeletons';
 import { SmartFilterBar } from '@/src/components/erp/SmartFilterBar';
 import { filterProductionProducts } from '../utils/isProductionProduct';
 import { useEnsureStoreData } from '@/hooks/useEnsureStoreData';
+import { toast } from '@/components/Toast';
 import {
   Select,
   SelectContent,
@@ -45,6 +59,33 @@ const emptyForm: Omit<FirestoreProductionLine, 'id'> = {
   isPackagingLine: false,
 };
 
+type SortableLineContentProps = Pick<ReturnType<typeof useSortable>, 'attributes' | 'listeners'>;
+
+function SortableLineRow({
+  id,
+  disabled,
+  children,
+}: {
+  id: string;
+  disabled: boolean;
+  children: (props: SortableLineContentProps) => React.ReactNode;
+}) {
+  const sortable = useSortable({ id, disabled });
+  return (
+    <tr
+      ref={sortable.setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(sortable.transform),
+        transition: sortable.transition,
+      }}
+      data-dragging={sortable.isDragging || undefined}
+      className={sortable.isDragging ? 'relative z-10 opacity-60' : undefined}
+    >
+      {children(sortable)}
+    </tr>
+  );
+}
+
 export const Lines: React.FC = () => {
   const { openModal } = useGlobalModalManager();
   const productionLines = useAppStore((s) => s.productionLines);
@@ -54,6 +95,7 @@ export const Lines: React.FC = () => {
   const lineStatuses = useAppStore((s) => s.lineStatuses);
   const createLine = useAppStore((s) => s.createLine);
   const updateLine = useAppStore((s) => s.updateLine);
+  const fetchLines = useAppStore((s) => s.fetchLines);
   const deleteLine = useAppStore((s) => s.deleteLine);
   const createLineStatus = useAppStore((s) => s.createLineStatus);
   const updateLineStatus = useAppStore((s) => s.updateLineStatus);
@@ -68,6 +110,11 @@ export const Lines: React.FC = () => {
   const [supervisorNameByLineId, setSupervisorNameByLineId] = useState<Record<string, string>>({});
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ProductionLineStatus>('all');
+  const [lineOrderSaving, setLineOrderSaving] = useState(false);
+  const lineSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
   useEffect(() => {
     const loadDailyData = async () => {
@@ -289,6 +336,29 @@ export const Lines: React.FC = () => {
       return matchesStatus && matchesSearch;
     });
   }, [sortedLines, searchTerm, statusFilter]);
+  const canReorderLines = linePerms.canEdit
+    && !searchTerm.trim()
+    && statusFilter === 'all'
+    && !lineOrderSaving;
+
+  const handleLineDragEnd = async ({ active, over }: DragEndEvent) => {
+    if (!canReorderLines || !over || active.id === over.id) return;
+    const from = filteredLines.findIndex((line) => line.id === String(active.id));
+    const to = filteredLines.findIndex((line) => line.id === String(over.id));
+    if (from < 0 || to < 0) return;
+
+    setLineOrderSaving(true);
+    try {
+      const reordered = arrayMove(filteredLines, from, to);
+      await lineService.reorder(reordered.map((line) => line.id));
+      await fetchLines({ force: true });
+      toast.success('تم حفظ ترتيب خطوط الإنتاج.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذر حفظ ترتيب خطوط الإنتاج.');
+    } finally {
+      setLineOrderSaving(false);
+    }
+  };
 
   if ((appLoading || referenceDataLoading) && productionLines.length === 0) {
     return <PageContentSkeleton variant="list" showFilters tableRows={8} />;
@@ -343,23 +413,32 @@ export const Lines: React.FC = () => {
             className="mb-3"
           />
 
+          {linePerms.canEdit ? (
+            <p className="px-3 pb-2 text-xs text-[var(--color-text-muted)]" aria-live="polite">
+              {lineOrderSaving
+                ? 'جارٍ حفظ ترتيب الخطوط…'
+                : 'اسحب من مقبض الترتيب، أو استخدم أسهم لوحة المفاتيح بعد التركيز عليه. امسح البحث والفلاتر أولًا.'}
+            </p>
+          ) : null}
           <div className="overflow-x-auto">
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>الترتيب</th>
-                  <th>الخط</th>
-                  <th>الحالة</th>
-                  <th>المنتج الحالي</th>
-                  <th>المشرف</th>
-                  <th>عمالة اليوم</th>
-                  <th>الإنجاز</th>
-                  <th>الكفاءة</th>
-                  <th className="text-left">الإجراءات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredLines.map((line) => {
+            <DndContext sensors={lineSensors} collisionDetection={closestCenter} onDragEnd={(event) => void handleLineDragEnd(event)}>
+              <SortableContext items={filteredLines.map((line) => line.id)} strategy={verticalListSortingStrategy}>
+                <table className="erp-table">
+                  <thead>
+                    <tr>
+                      <th>الترتيب</th>
+                      <th>الخط</th>
+                      <th>الحالة</th>
+                      <th>المنتج الحالي</th>
+                      <th>المشرف</th>
+                      <th>عمالة اليوم</th>
+                      <th>الإنجاز</th>
+                      <th>الكفاءة</th>
+                      <th className="text-left">الإجراءات</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredLines.map((line) => {
                   const raw = _rawLines.find((l) => l.id === line.id);
                   const statusRow = lineStatuses.find((s) => s.lineId === line.id);
                   const currentProductName = _rawProducts.find((p) => p.id === statusRow?.currentProductId)?.name ?? line.currentProduct ?? '—';
@@ -367,8 +446,27 @@ export const Lines: React.FC = () => {
                   const efficiency = Math.min(Math.max(line.efficiency || 0, 0), 100);
 
                   return (
-                    <tr key={line.id}>
-                      <td className="font-bold tabular-nums">{Number(line.sortOrder || raw?.sortOrder || 0) || '—'}</td>
+                    <SortableLineRow key={line.id} id={line.id} disabled={!canReorderLines}>
+                      {({ attributes, listeners }) => (
+                      <>
+                      <td className="font-bold tabular-nums">
+                        <div className="flex items-center gap-1">
+                          {linePerms.canEdit ? (
+                            <button
+                              type="button"
+                              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                              disabled={!canReorderLines}
+                              title={canReorderLines ? `اسحب لإعادة ترتيب ${line.name}` : 'امسح البحث والفلاتر لإعادة الترتيب'}
+                              aria-label={`اسحب لإعادة ترتيب ${line.name}`}
+                              {...attributes}
+                              {...listeners}
+                            >
+                              <GripVertical size={16} aria-hidden="true" />
+                            </button>
+                          ) : null}
+                          {Number(line.sortOrder || raw?.sortOrder || 0) || '—'}
+                        </div>
+                      </td>
                       <td>
                         <div className="font-bold text-[var(--color-text)] flex flex-wrap items-center gap-2">
                           {line.name}
@@ -427,11 +525,15 @@ export const Lines: React.FC = () => {
                           )}
                         </div>
                       </td>
-                    </tr>
+                      </>
+                      )}
+                    </SortableLineRow>
                   );
                 })}
-              </tbody>
-            </table>
+                  </tbody>
+                </table>
+              </SortableContext>
+            </DndContext>
           </div>
 
           {filteredLines.length === 0 && (

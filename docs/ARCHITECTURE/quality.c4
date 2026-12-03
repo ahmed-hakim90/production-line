@@ -9,12 +9,14 @@ model {
       rework = component 'أوامر إعادة التشغيل'
       capa = component 'الإجراءات التصحيحية والوقائية CAPA'
       qualityReports = component 'تقارير ومؤشرات الجودة'
+      productionLink = component 'ربط الإنتاج بالجودة ونقل تاريخ الخط'
     }
-    qualityServices = container 'خدمات الجودة' 'Firestore services' {
+    qualityServices = container 'خدمات الجودة' 'Firestore services and Firebase Functions' {
       inspectionService = component 'Inspection Service'
       notificationService = component 'Notification Service'
       spcService = component 'SPC Analysis'
       printService = component 'Print Service'
+      lineHistoryTransfer = component 'Callable لنقل تاريخ الخط'
     }
   }
 
@@ -23,6 +25,8 @@ model {
   qualityManager -> qualityModule.qualityWeb.capa 'يتابع الإجراء التصحيحي'
   qualityManager -> qualityModule.qualityWeb.qualityReports 'يراجع المؤشرات'
   qualityModule.qualityWeb -> qualityModule.qualityServices
+  qualityModule.qualityWeb.productionLink -> qualityModule.qualityServices.lineHistoryTransfer 'يعاين ثم ينقل السجلات المرتبطة بالخط'
+  qualityModule.qualityServices.lineHistoryTransfer -> firebase.firestore 'ينقل سجلات الإنتاج والجودة ويحدّث مراجع منع التكرار'
   qualityModule.qualityServices.inspectionService -> firebase.firestore 'الفحوص والعيوب وإعادة التشغيل'
   qualityModule.qualityServices.notificationService -> firebase.firestore 'إشعارات الأطراف المسؤولة'
 }
