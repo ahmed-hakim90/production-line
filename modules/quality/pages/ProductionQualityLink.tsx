@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
+import { formatNumber } from '@/utils/calculations';
 import { usePermission } from '@/utils/permissions';
 import { useAppStore } from '@/store/useAppStore';
 import { localDateIso } from '../domain/time';
@@ -306,7 +307,7 @@ export const ProductionQualityLink: React.FC = () => {
     }));
     return [...defects.entries()]
       .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], 'ar'))
-      .map(([label, count]) => ({ id: label, name: `${label} (${count})` }));
+      .map(([label, count]) => ({ id: label, name: `${label} (${formatNumber(count)})` }));
   }, [rows]);
 
   const lineOptions = useMemo(() => rows
@@ -376,7 +377,7 @@ export const ProductionQualityLink: React.FC = () => {
         toProductName: targetProduct.name,
         deleteSource: qualityTransferDeleteSource,
       });
-      toast.success(`تم نقل ${result.transferredPulls} سحبة، ${result.transferredSamples} عينة، و${result.transferredDefects} عيب.`);
+      toast.success(`تم نقل ${formatNumber(result.transferredPulls)} سحبة، ${formatNumber(result.transferredSamples)} عينة، و${formatNumber(result.transferredDefects)} عيب.`);
       setQualityTransfer(null);
       const [nextProduction, nextPulls] = await loadRange();
       const completed = nextPulls.filter((row) => row.status === 'completed');
@@ -427,7 +428,7 @@ export const ProductionQualityLink: React.FC = () => {
       return;
     }
     if (!window.confirm(
-      `سيتم نقل ${lineHistoryPreview.totalDocuments.toLocaleString('ar-EG')} سجلًا من «${lineHistoryTransfer.lineName}» إلى «${lineHistoryPreview.targetLineName}» لكل التواريخ والمنتجات. لن تُحذف الكميات أو التفاصيل. هل تريد المتابعة؟`,
+      `سيتم نقل ${formatNumber(lineHistoryPreview.totalDocuments)} سجلًا من «${lineHistoryTransfer.lineName}» إلى «${lineHistoryPreview.targetLineName}» لكل التواريخ والمنتجات. لن تُحذف الكميات أو التفاصيل. هل تريد المتابعة؟`,
     )) return;
     setLineHistoryTransferring(true);
     try {
@@ -435,7 +436,7 @@ export const ProductionQualityLink: React.FC = () => {
         fromLineId: lineHistoryTransfer.lineId,
         toLineId: lineHistoryTargetId,
       });
-      toast.success(`تم نقل ${result.movedDocuments.toLocaleString('ar-EG')} سجلًا إلى ${result.targetLineName}.`);
+      toast.success(`تم نقل ${formatNumber(result.movedDocuments)} سجلًا إلى ${result.targetLineName}.`);
       setLineHistoryTransfer(null);
       setLineHistoryPreview(null);
       const [nextProduction, nextPulls] = await loadRange();
@@ -467,7 +468,7 @@ export const ProductionQualityLink: React.FC = () => {
       'العيوب': row.defects,
       'المشكلات': row.defectDetails.length === 0
         ? 'لا توجد عيوب مسجلة'
-        : row.defectDetails.map((defect) => `${defect.label} (${defect.count})`).join('، '),
+        : row.defectDetails.map((defect) => `${defect.label} (${formatNumber(defect.count)})`).join('، '),
     })));
     const problemRows = groupedLines.flatMap((line) => line.products.flatMap((row) =>
       row.defectDetails.length === 0
@@ -545,23 +546,23 @@ export const ProductionQualityLink: React.FC = () => {
       <section className="qms-link-kpis" aria-label="ملخص ربط الإنتاج بالجودة">
         <div className="qms-link-kpi qms-link-kpi--lines">
           <span>الخطوط العاملة</span>
-          <strong>{summary.lines}</strong>
+          <strong>{formatNumber(summary.lines)}</strong>
         </div>
         <div className="qms-link-kpi qms-link-kpi--products">
           <span>المنتجات المنتجة</span>
-          <strong>{summary.products}</strong>
+          <strong>{formatNumber(summary.products)}</strong>
         </div>
         <div className="qms-link-kpi qms-link-kpi--production">
           <span>إجمالي الإنتاج</span>
-          <strong>{summary.produced.toLocaleString('ar-EG')}</strong>
+          <strong>{formatNumber(summary.produced)}</strong>
         </div>
         <div className="qms-link-kpi qms-link-kpi--samples">
           <span>العينات المفحوصة</span>
-          <strong>{summary.samples.toLocaleString('ar-EG')}</strong>
+          <strong>{formatNumber(summary.samples)}</strong>
         </div>
         <div className="qms-link-kpi qms-link-kpi--defects">
           <span>إجمالي العيوب</span>
-          <strong>{summary.defects.toLocaleString('ar-EG')}</strong>
+          <strong>{formatNumber(summary.defects)}</strong>
         </div>
       </section>
 
@@ -623,7 +624,7 @@ export const ProductionQualityLink: React.FC = () => {
             </div>
             <div className="qms-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <span className="qms-link-line-count">
-                {line.products.length} {line.products.length === 1 ? 'منتج' : 'منتجات'}
+                {formatNumber(line.products.length)} {line.products.length === 1 ? 'منتج' : 'منتجات'}
               </span>
               {canEdit ? (
                 <button
@@ -646,7 +647,7 @@ export const ProductionQualityLink: React.FC = () => {
                   </div>
                   <div className="qms-link-product-heading-actions">
                     <span className="qms-link-working-days">
-                      {row.productionDays.toLocaleString('ar-EG')} {row.productionDays === 1 ? 'يوم عمل' : 'أيام عمل'}
+                      {formatNumber(row.productionDays)} {row.productionDays === 1 ? 'يوم عمل' : 'أيام عمل'}
                     </span>
                     {canEdit ? (
                       <button
@@ -672,13 +673,13 @@ export const ProductionQualityLink: React.FC = () => {
                 <div className="qms-link-product-stats">
                   <div className="qms-link-product-stat qms-link-product-stat--production">
                     <span>كمية الإنتاج</span>
-                    <strong>{row.produced.toLocaleString('ar-EG')}</strong>
+                    <strong>{formatNumber(row.produced)}</strong>
                     {row.dailyProduction.length > 0 ? (
                       <details className="qms-link-daily-details">
                         <summary>عرض أيام الإنتاج</summary>
                         <div>
                           {row.dailyProduction.map((day) => (
-                            <span key={day.date}><b>{day.date}</b><strong>{day.quantity.toLocaleString('ar-EG')}</strong></span>
+                            <span key={day.date}><b>{day.date}</b><strong>{formatNumber(day.quantity)}</strong></span>
                           ))}
                         </div>
                       </details>
@@ -686,7 +687,7 @@ export const ProductionQualityLink: React.FC = () => {
                   </div>
                   <div className="qms-link-product-stat qms-link-product-stat--samples">
                     <span>العينات المفحوصة</span>
-                    <strong>{row.inspectedSamples.toLocaleString('ar-EG')}</strong>
+                    <strong>{formatNumber(row.inspectedSamples)}</strong>
                     {row.dailySamples.length > 0 ? (
                       <details className="qms-link-daily-details">
                         <summary>عرض أيام الفحص</summary>
@@ -694,9 +695,9 @@ export const ProductionQualityLink: React.FC = () => {
                           {row.dailySamples.map((day) => (
                             <span key={day.date} className="qms-link-daily-sample-row">
                               <b>{day.date}</b>
-                              <span>{day.completedPulls} مكتملة{day.pendingPulls > 0 ? ` · ${day.pendingPulls} قيد الفحص` : ''} · {day.samples.toLocaleString('ar-EG')} عينة · {day.defects.toLocaleString('ar-EG')} عيب</span>
+                              <span>{formatNumber(day.completedPulls)} مكتملة{day.pendingPulls > 0 ? ` · ${formatNumber(day.pendingPulls)} قيد الفحص` : ''} · {formatNumber(day.samples)} عينة · {formatNumber(day.defects)} عيب</span>
                               {day.defectDetails.length > 0 ? (
-                                <small>{day.defectDetails.map((defect) => `${defect.label} (${defect.count})`).join('، ')}</small>
+                                <small>{day.defectDetails.map((defect) => `${defect.label} (${formatNumber(defect.count)})`).join('، ')}</small>
                               ) : <small>لا توجد مشكلات مسجلة</small>}
                             </span>
                           ))}
@@ -706,13 +707,13 @@ export const ProductionQualityLink: React.FC = () => {
                   </div>
                   <div className="qms-link-product-stat qms-link-product-stat--defects">
                     <span>العيوب</span>
-                    <strong>{row.defects.toLocaleString('ar-EG')}</strong>
+                    <strong>{formatNumber(row.defects)}</strong>
                   </div>
                 </div>
                 <div className="qms-link-product-pulls">
-                  <span className="qms-link-status qms-link-status--completed">{row.completedPullCount} سحبات مكتملة</span>
+                  <span className="qms-link-status qms-link-status--completed">{formatNumber(row.completedPullCount)} سحبات مكتملة</span>
                   {row.pullCount - row.completedPullCount > 0 ? (
-                    <span className="qms-link-status qms-link-status--pending">{row.pullCount - row.completedPullCount} قيد الفحص</span>
+                    <span className="qms-link-status qms-link-status--pending">{formatNumber(row.pullCount - row.completedPullCount)} قيد الفحص</span>
                   ) : null}
                 </div>
                 <div className="qms-link-product-problems">
@@ -724,7 +725,7 @@ export const ProductionQualityLink: React.FC = () => {
                         {row.defectDetails.map((defect) => (
                           <span className="qms-link-problem" key={defect.label}>
                             {defect.label}
-                            <strong>{defect.count.toLocaleString('ar-EG')}</strong>
+                            <strong>{formatNumber(defect.count)}</strong>
                           </span>
                         ))}
                       </div>
@@ -857,7 +858,7 @@ export const ProductionQualityLink: React.FC = () => {
             {lineHistoryPreview ? (
               <div className="qms-line-history-preview" aria-live="polite">
                 <strong>
-                  السجلات المطلوب نقلها: {lineHistoryPreview.totalDocuments.toLocaleString('ar-EG')}
+                  السجلات المطلوب نقلها: {formatNumber(lineHistoryPreview.totalDocuments)}
                 </strong>
                 {lineHistoryPreview.totalDocuments > 0 ? (
                   <ul>
@@ -866,7 +867,7 @@ export const ProductionQualityLink: React.FC = () => {
                       .map(([collectionName, count]) => (
                         <li key={collectionName}>
                           <span>{lineHistoryCollectionLabels[collectionName] || collectionName}</span>
-                          <b>{count.toLocaleString('ar-EG')}</b>
+                          <b>{formatNumber(count)}</b>
                         </li>
                       ))}
                   </ul>
@@ -875,13 +876,13 @@ export const ProductionQualityLink: React.FC = () => {
                   <div className="qms-line-history-conflicts" role="alert">
                     <strong>لا يمكن النقل قبل حل التعارضات التالية على خط الوجهة:</strong>
                     {lineHistoryPreview.conflicts.pallets > 0 ? (
-                      <span>{lineHistoryPreview.conflicts.pallets} بالتة بنفس التاريخ والرقم.</span>
+                      <span>{formatNumber(lineHistoryPreview.conflicts.pallets)} بالتة بنفس التاريخ والرقم.</span>
                     ) : null}
                     {lineHistoryPreview.conflicts.periodStatuses > 0 ? (
-                      <span>{lineHistoryPreview.conflicts.periodStatuses} حالة فترة لنفس اليوم والفترة.</span>
+                      <span>{formatNumber(lineHistoryPreview.conflicts.periodStatuses)} حالة فترة لنفس اليوم والفترة.</span>
                     ) : null}
                     {lineHistoryPreview.conflicts.reportUniqueKeys > 0 ? (
-                      <span>{lineHistoryPreview.conflicts.reportUniqueKeys} تقرير إنتاج مكرر حسب قواعد منع التكرار.</span>
+                      <span>{formatNumber(lineHistoryPreview.conflicts.reportUniqueKeys)} تقرير إنتاج مكرر حسب قواعد منع التكرار.</span>
                     ) : null}
                   </div>
                 ) : null}
