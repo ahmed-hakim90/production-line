@@ -194,6 +194,16 @@ export const QualitySettings: React.FC = () => {
   const filteredProductionTags = productionTags.filter((tag) =>
     productionTagFilter === 'all' || tag.sector === productionTagFilter);
 
+  const deleteStation = async (station: QualityStation) => {
+    if (!window.confirm(`حذف محطة «${station.name}» من الإعدادات؟ ستظل السحبات السابقة محفوظة، ولن تظهر المحطة في الاختيارات الجديدة.`)) return;
+    if (editingStationId === station.id) {
+      setEditingStationId('');
+      setStationName('');
+      setStationTechnicianId('');
+    }
+    await save(() => qualitySettingsService.deleteStation(station.id), 'تم حذف المحطة');
+  };
+
   const handleProductionTagDragEnd = async ({ active, over }: DragEndEvent) => {
     if (!canManage || productionTagReordering || !over || active.id === over.id) return;
     const from = filteredProductionTags.findIndex((tag) => tag.id === String(active.id));
@@ -413,7 +423,7 @@ export const QualitySettings: React.FC = () => {
         <table className="qms-table">
           <thead><tr><th>الترتيب</th><th>المحطة</th><th>فني الجودة</th><th></th></tr></thead>
           <tbody>
-            {stations.map((station, index) => {
+            {stations.filter((station) => station.isDeleted !== true).map((station, index) => {
               const technician = technicians.find((item) => item.id === station.defaultInspectorTechnicianId);
               return (
                 <tr key={station.id}>
@@ -428,6 +438,8 @@ export const QualitySettings: React.FC = () => {
                         setStationTechnicianId(station.defaultInspectorTechnicianId || '');
                       }}>تعديل</button>
                       {station.isActive !== false ? <button type="button" className="qms-btn qms-btn-ghost" onClick={() => void save(() => qualitySettingsService.hideStation(station.id), 'تم إيقاف المحطة')}>إيقاف</button> : null}
+                      {station.isActive === false ? <button type="button" className="qms-btn qms-btn-ghost" onClick={() => void save(() => qualitySettingsService.activateStation(station.id), 'تم تشغيل المحطة')}>تشغيل</button> : null}
+                      <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger" onClick={() => void deleteStation(station)}>حذف</button>
                     </>
                   ) : null}</td>
                 </tr>
@@ -435,7 +447,7 @@ export const QualitySettings: React.FC = () => {
             })}
           </tbody>
         </table>
-        <p className="qms-muted">المحطات مرتبة حسب تاريخ إضافتها، ويظهر فنيها تلقائيًا عند اختيار المحطة في سحب العينات. الإيقاف يخفي المحطة من السحب الجديد.</p>
+        <p className="qms-muted">المحطات مرتبة حسب تاريخ إضافتها، ويظهر فنيها تلقائيًا عند اختيار المحطة في سحب العينات. يمكنك إعادة تشغيل المحطة المتوقفة أو حذفها من الإعدادات مع الاحتفاظ بالسحبات السابقة.</p>
       </section>
       <section className="qms-card" id="quality-slots" style={{ marginBottom: 12 }}>
         <h2 className="qms-title">فترات السحب</h2>

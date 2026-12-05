@@ -151,7 +151,7 @@ export const QualityLineSamples: React.FC = () => {
       const [nextSlots, nextStations, nextManagedStations, nextManagedSlots, nextRows, nextPolicies, nextProductionTags, nextTechnicians] = await Promise.all([
         qualitySettingsService.listSlots('line'),
         qualitySettingsService.listStations(),
-        qualitySettingsService.listStations({ includeInactive: true }),
+        qualitySettingsService.listStations({ includeInactive: true, includeDeleted: true }),
         qualitySettingsService.listManagedSlots('line'),
         qualitySampleService.listPulls(date),
         qualitySettingsService.getPolicies(),
@@ -667,6 +667,34 @@ export const QualityLineSamples: React.FC = () => {
       await load();
     } catch (error) {
       toast.error(qualityUserMessage(error, 'تعذر إيقاف محطة الفحص.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const activateStation = async (station: QualityStation) => {
+    setSaving(true);
+    try {
+      await qualitySettingsService.activateStation(station.id);
+      toast.success('تم تشغيل المحطة.');
+      await load();
+    } catch (error) {
+      toast.error(qualityUserMessage(error, 'تعذر تشغيل محطة الفحص.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteStation = async (station: QualityStation) => {
+    if (!window.confirm(`حذف محطة «${station.name}» من الإعدادات؟ ستظل السحبات السابقة محفوظة، ولن تظهر المحطة في الاختيارات الجديدة.`)) return;
+    setSaving(true);
+    try {
+      await qualitySettingsService.deleteStation(station.id);
+      toast.success('تم حذف المحطة مع الاحتفاظ بالسحبات السابقة.');
+      setStationDraft((current) => current.id === station.id ? { id: '', name: '', technicianId: '' } : current);
+      await load();
+    } catch (error) {
+      toast.error(qualityUserMessage(error, 'تعذر حذف محطة الفحص.'));
     } finally {
       setSaving(false);
     }
@@ -1880,7 +1908,7 @@ export const QualityLineSamples: React.FC = () => {
               {stationDraft.id ? <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setStationDraft({ id: '', name: '', technicianId: '' })}>إلغاء التعديل</button> : null}
             </div>
             <div className="qms-master-list">
-              {managedStations.map((station) => (
+              {managedStations.filter((station) => station.isDeleted !== true).map((station) => (
                 <div className="qms-master-list-item" key={station.id}>
                   <span>
                     <strong>{station.name}</strong>{station.isActive === false ? ' — متوقفة' : ''}
@@ -1895,10 +1923,12 @@ export const QualityLineSamples: React.FC = () => {
                       technicianId: station.defaultInspectorTechnicianId || '',
                     })}>تعديل</button>
                     {station.isActive !== false ? <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger" disabled={saving} onClick={() => void hideStation(station)}>إيقاف</button> : null}
+                    {station.isActive === false && station.isDeleted !== true ? <button type="button" className="qms-btn qms-btn-ghost" disabled={saving} onClick={() => void activateStation(station)}>تشغيل</button> : null}
+                    <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger" disabled={saving} onClick={() => void deleteStation(station)}>حذف</button>
                   </div>
                 </div>
               ))}
-              {managedStations.length === 0 ? <p className="qms-muted">لا توجد محطات فحص بعد.</p> : null}
+              {managedStations.every((station) => station.isDeleted === true) ? <p className="qms-muted">لا توجد محطات فحص بعد.</p> : null}
             </div>
           </div>
         </DialogContent>

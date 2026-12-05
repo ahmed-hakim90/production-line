@@ -273,9 +273,10 @@ export const qualitySettingsService = {
     });
   },
 
-  async listStations(options?: { includeInactive?: boolean }): Promise<QualityStation[]> {
+  async listStations(options?: { includeInactive?: boolean; includeDeleted?: boolean }): Promise<QualityStation[]> {
     const rows = await listByTenant<QualityStation>(QMS_COLLECTIONS.STATIONS, activeTenantId());
     return rows
+      .filter((station) => options?.includeDeleted || station.isDeleted !== true)
       .filter((station) => options?.includeInactive || station.isActive !== false)
       .sort((a, b) => createdAtOrder(a) - createdAtOrder(b)
         || (a.displayOrder || 0) - (b.displayOrder || 0)
@@ -340,9 +341,10 @@ export const qualitySettingsService = {
     if (stations.some((station) => station.name === name && station.id !== input.id)) {
       throw new Error('اسم محطة الفحص مسجل بالفعل.');
     }
+    const existing = stations.find((station) => station.id === input.id);
+    if (input.id && !existing) throw new Error('محطة الفحص غير موجودة.');
     const actor = currentQualityActor();
     const stationRef = input.id ? qmsDoc(QMS_COLLECTIONS.STATIONS, input.id) : doc(qmsCollection(QMS_COLLECTIONS.STATIONS));
-    const existing = stations.find((station) => station.id === input.id);
     const payload = stampTenant({
       name,
       defaultInspectorName: technician.name,
@@ -361,8 +363,60 @@ export const qualitySettingsService = {
 
   async hideStation(id: string): Promise<void> {
     assertQualityPermission('quality.settings.manage');
-    await updateDoc(qmsDoc(QMS_COLLECTIONS.STATIONS, id), { isActive: false, updatedAt: serverTimestamp() });
-    await auditQuality('QUALITY_SET_POLICIES', 'إخفاء محطة فحص مع الإبقاء على السحبات السابقة', { stationId: id });
+    const station = (await this.listStations({ includeInactive: true })).find((item) => item.id === id);
+    if (!station) throw new Error('محطة الفحص غير موجودة.');
+    const actor = currentQualityActor();
+    await updateDoc(qmsDoc(QMS_COLLECTIONS.STATIONS, id), {
+      isActive: false,
+      updatedAt: serverTimestamp(),
+      updatedByUid: actor.uid,
+      updatedByName: actor.name,
+    });
+    await auditQuality('QUALITY_SET_POLICIES', 'إيقاف محطة فحص مع الإبقاء على السحبات السابقة', {
+      stationId: id,
+      stationName: station.name,
+    });
+  },
+
+  async activateStation(id: string): Promise<void> {
+    assertQualityPermission('quality.settings.manage');
+    const station = (await this.listStations({ includeInactive: true })).find((item) => item.id === id);
+    if (!station) throw new Error('محطة الفحص غير موجودة.');
+    if (station.defaultInspectorTechnicianId) {
+      const activeTechnicians = await this.listTechnicians();
+      if (!activeTechnicians.some((technician) => technician.id === station.defaultInspectorTechnicianId)) {
+        throw new Error('فني المحطة غير نشط. عيّن فني جودة نشطًا قبل تشغيل المحطة.');
+      }
+    }
+    const actor = currentQualityActor();
+    await updateDoc(qmsDoc(QMS_COLLECTIONS.STATIONS, id), {
+      isActive: true,
+      updatedAt: serverTimestamp(),
+      updatedByUid: actor.uid,
+      updatedByName: actor.name,
+    });
+    await auditQuality('QUALITY_SET_POLICIES', 'إعادة تشغيل محطة فحص', {
+      stationId: id,
+      stationName: station.name,
+    });
+  },
+
+  async deleteStation(id: string): Promise<void> {
+    assertQualityPermission('quality.settings.manage');
+    const station = (await this.listStations({ includeInactive: true })).find((item) => item.id === id);
+    if (!station) throw new Error('محطة الفحص غير موجودة.');
+    const actor = currentQualityActor();
+    await updateDoc(qmsDoc(QMS_COLLECTIONS.STATIONS, id), {
+      isActive: false,
+      isDeleted: true,
+      updatedAt: serverTimestamp(),
+      updatedByUid: actor.uid,
+      updatedByName: actor.name,
+    });
+    await auditQuality('QUALITY_SET_POLICIES', 'حذف محطة فحص من الإعدادات مع الإبقاء على السحبات السابقة', {
+      stationId: id,
+      stationName: station.name,
+    });
   },
 
   async listProductionTags(options?: { includeInactive?: boolean }): Promise<QualityProductionTag[]> {

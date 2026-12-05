@@ -94,6 +94,7 @@ export interface QualityStation {
   defaultInspectorEmployeeId?: string;
   defaultInspectorTechnicianId?: string;
   isActive: boolean;
+  isDeleted?: boolean;
   displayOrder?: number;
   createdAt?: { toMillis?: () => number } | string;
 }
