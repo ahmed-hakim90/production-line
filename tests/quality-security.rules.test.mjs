@@ -361,15 +361,15 @@ const injectionProductionMachine = {
   nameKey: 'ماكينة 12',
   isActive: true,
 };
-await assertSucceeds(incomingManager.collection('quality_injection_machines').doc('machine-12').set(injectionMachine));
+await assertSucceeds(incomingManager.collection('quality_injection_machines').doc('machine-12').set(injectionProductionMachine));
 await assertSucceeds(incomingViewer.collection('quality_injection_machines').doc('machine-12').get());
 await assertFails(incomingViewer.collection('quality_injection_machines').doc('machine-13').set({
-  ...injectionMachine,
+  ...injectionProductionMachine,
   name: 'ماكينة 13',
   nameKey: 'ماكينة 13',
 }));
 await assertFails(incomingManager.collection('quality_injection_machines').doc('machine-other-tenant').set({
-  ...injectionMachine,
+  ...injectionProductionMachine,
   tenantId: 'tenantB',
 }));
 await assertSucceeds(incomingManager.collection('quality_injection_machines').doc('machine-12').update({ isActive: false }));
@@ -425,11 +425,11 @@ const injectionProductionItem = {
   nameKey: 'صنف حقن',
   isActive: true,
 };
-await assertSucceeds(injectionManager.collection('quality_injection_machines').doc('injection-machine').set(injectionProductionMachine));
+await assertSucceeds(injectionManager.collection('quality_injection_machines').doc('injection-machine').set(injectionMachine));
 await assertSucceeds(injectionManager.collection('quality_injection_items').doc('injection-item').set(injectionProductionItem));
 await assertSucceeds(injectionViewer.collection('quality_injection_machines').doc('injection-machine').get());
 await assertSucceeds(injectionViewer.collection('quality_injection_items').doc('injection-item').get());
-await assertFails(injectionViewer.collection('quality_injection_machines').doc('unauthorized-machine').set(injectionProductionMachine));
+await assertFails(injectionViewer.collection('quality_injection_machines').doc('unauthorized-machine').set(injectionMachine));
 const injectionProductionRecord = {
   tenantId: 'tenantA',
   machineId: 'injection-machine',
