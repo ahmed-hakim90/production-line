@@ -20,6 +20,8 @@ export interface DailyInspectionSummary {
   totals: Omit<DailyInspectionGroup, 'key' | 'name' | 'defectDetails'>;
 }
 
+export type InspectionGroupSort = 'defects' | 'pulls' | 'samples';
+
 interface InspectorAssignment {
   id: string;
   name: string;
@@ -72,6 +74,14 @@ function sortedGroups(groups: Map<string, DailyInspectionGroup>): DailyInspectio
   return [...groups.values()].sort((a, b) => b.samples - a.samples || a.name.localeCompare(b.name, 'ar', { numeric: true }));
 }
 
+export function sortInspectionGroups(
+  groups: DailyInspectionGroup[],
+  sortBy: InspectionGroupSort,
+): DailyInspectionGroup[] {
+  return [...groups].sort((a, b) =>
+    b[sortBy] - a[sortBy] || a.name.localeCompare(b.name, 'ar', { numeric: true }));
+}
+
 function inspectorAssignments(row: QualityLinePull): InspectorAssignment[] {
   const additional = row.additionalInspectors?.length
     ? row.additionalInspectors
@@ -98,6 +108,10 @@ function inspectorAssignments(row: QualityLinePull): InspectorAssignment[] {
   ].filter((inspector) => inspector.id || inspector.name);
 }
 
+function inspectorNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ar');
+}
+
 export function buildDailyInspectionSummary(rows: QualityLinePull[]): DailyInspectionSummary {
   const byInspector = new Map<string, DailyInspectionGroup>();
   const byStation = new Map<string, DailyInspectionGroup>();
@@ -113,19 +127,27 @@ export function buildDailyInspectionSummary(rows: QualityLinePull[]): DailyInspe
     const assignments = inspectorAssignments(row);
     const primary = assignments[0];
     assignments.filter((inspector) => inspector.samples > 0).forEach((inspector) => {
+      const assignmentIndex = assignments.indexOf(inspector);
       const inspectorDefects = defects.filter((defect) => {
-        const hasInspector = Boolean(defect.inspectorEmployeeId || defect.inspectorName);
-        if (!hasInspector) return inspector.id === primary?.id && inspector.name === primary?.name;
-        return (defect.inspectorEmployeeId && defect.inspectorEmployeeId === inspector.id)
-          || (defect.inspectorName && defect.inspectorName === inspector.name);
+        if (defect.inspectorEmployeeId) {
+          if (inspector.id) return defect.inspectorEmployeeId === inspector.id;
+          return Boolean(defect.inspectorName)
+            && inspectorNameKey(defect.inspectorName || '') === inspectorNameKey(inspector.name);
+        }
+        if (defect.inspectorName) {
+          const targetName = inspectorNameKey(defect.inspectorName);
+          const firstMatchingAssignment = assignments.findIndex((candidate) => inspectorNameKey(candidate.name) === targetName);
+          return assignmentIndex === firstMatchingAssignment;
+        }
+        return inspector.id === primary?.id && inspector.name === primary?.name;
       });
       const explicitDefectTotal = defectTotal(defects);
       const unassignedDefects = Math.max(0, rowDefectTotal - explicitDefectTotal);
       const isPrimary = inspector.id === primary?.id && inspector.name === primary?.name;
       addToGroup(
         byInspector,
-        inspector.id || inspector.name,
-        inspector.name || 'مراقب غير محدد',
+        inspector.name ? inspectorNameKey(inspector.name) : inspector.id,
+        inspector.name.trim().replace(/\s+/g, ' ') || 'مراقب غير محدد',
         row,
         inspector.samples,
         defectTotal(inspectorDefects) + (isPrimary ? unassignedDefects : 0),

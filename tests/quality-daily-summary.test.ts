@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildDailyInspectionSummary } from '../modules/quality/domain/dailyInspectionSummary.ts';
+import { buildDailyInspectionSummary, sortInspectionGroups } from '../modules/quality/domain/dailyInspectionSummary.ts';
 import { formatTime12Hour } from '../modules/quality/domain/time.ts';
 import type { QualityLinePull } from '../modules/quality/model.ts';
 
@@ -70,10 +70,51 @@ assert.equal(summary.byLine[0].pulls, 2);
 assert.equal(summary.byLine[0].samples, 14);
 assert.equal(summary.byLine[0].defectDetails.find((defect) => defect.key === 'scratch')?.count, 1);
 assert.equal(summary.byStation.length, 2);
-assert.equal(summary.byInspector.find((row) => row.key === 'inspector-1')?.samples, 11);
-assert.equal(summary.byInspector.find((row) => row.key === 'inspector-2')?.samples, 3);
-assert.equal(summary.byInspector.find((row) => row.key === 'inspector-1')?.defects, 1);
-assert.equal(summary.byInspector.find((row) => row.key === 'inspector-2')?.defects, 1);
+assert.equal(summary.byInspector.find((row) => row.name === 'مراقب 1')?.samples, 11);
+assert.equal(summary.byInspector.find((row) => row.name === 'مراقب 2')?.samples, 3);
+assert.equal(summary.byInspector.find((row) => row.name === 'مراقب 1')?.defects, 1);
+assert.equal(summary.byInspector.find((row) => row.name === 'مراقب 2')?.defects, 1);
+assert.deepEqual(sortInspectionGroups(summary.byInspector, 'defects').map((row) => row.name), ['مراقب 1', 'مراقب 2']);
+assert.deepEqual(sortInspectionGroups(summary.byInspector, 'pulls').map((row) => row.name), ['مراقب 1', 'مراقب 2']);
+assert.deepEqual(sortInspectionGroups(summary.byInspector, 'samples').map((row) => row.name), ['مراقب 1', 'مراقب 2']);
+
+const rankedByMetrics = summary.byInspector.map((row, index) => ({
+  ...row,
+  defects: index === 0 ? 1 : 4,
+  pulls: index === 0 ? 5 : 2,
+  samples: index === 0 ? 3 : 12,
+}));
+assert.deepEqual(sortInspectionGroups(rankedByMetrics, 'defects').map((row) => row.name), ['مراقب 2', 'مراقب 1']);
+assert.deepEqual(sortInspectionGroups(rankedByMetrics, 'pulls').map((row) => row.name), ['مراقب 1', 'مراقب 2']);
+assert.deepEqual(sortInspectionGroups(rankedByMetrics, 'samples').map((row) => row.name), ['مراقب 2', 'مراقب 1']);
+
+const duplicateNameSummary = buildDailyInspectionSummary([
+  makePull({
+    inspectorEmployeeId: 'inspector-a',
+    inspectorName: '  هبة   عامر  ',
+    sampleCount: 3,
+    defectCount: 2,
+    defects: [{
+      tenantId: 'tenant-1', reasonId: 'scratch', reasonCode: 'D1', reasonLabel: 'خدش', count: 2,
+      inspectorEmployeeId: 'inspector-a', inspectorName: 'هبة عامر',
+    }],
+  }),
+  makePull({
+    id: 'pull-duplicate-name',
+    inspectorEmployeeId: 'inspector-b',
+    inspectorName: 'هبة عامر',
+    sampleCount: 7,
+    defectCount: 4,
+    defects: [{
+      tenantId: 'tenant-1', reasonId: 'crack', reasonCode: 'D2', reasonLabel: 'شرخ', count: 4,
+      inspectorEmployeeId: 'inspector-b', inspectorName: 'هبة عامر',
+    }],
+  }),
+]);
+assert.equal(duplicateNameSummary.byInspector.length, 1);
+assert.equal(duplicateNameSummary.byInspector[0].samples, 10);
+assert.equal(duplicateNameSummary.byInspector[0].pulls, 2);
+assert.equal(duplicateNameSummary.byInspector[0].defects, 6);
 
 const menu = readFileSync(new URL('../config/menu.config.ts', import.meta.url), 'utf8');
 const routes = readFileSync(new URL('../modules/quality/routes/index.ts', import.meta.url), 'utf8');

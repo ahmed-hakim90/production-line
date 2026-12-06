@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { CheckCircle2, ChevronDown, ClipboardList, ClipboardPlus, Clock3, Download, PackageCheck, Settings2, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ClipboardList, ClipboardPlus, Clock3, Download, Minus, PackageCheck, Plus, Settings2, XCircle } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { usePermission } from '@/utils/permissions';
 import { usePrintEngine } from '@/utils/printManager';
@@ -10,7 +10,11 @@ import { exportAsImage } from '@/utils/reportExport';
 import { QualityLinePullPrint } from '../components/QualityPrintDocuments';
 import { qualityRecordPrintAllowed, rowsMatchingTenant } from '../print/qualityPrintModel';
 import { activeTenantId, qualityUserMessage } from '../services/qualityGateway';
-import { totalLinePullSampleCount, validateAdditionalInspectorAssignments } from '../domain/samples';
+import {
+  distributeInspectorSampleCounts,
+  totalLinePullSampleCount,
+  validateAdditionalInspectorAssignments,
+} from '../domain/samples';
 import { formatTime12Hour, localDateIso } from '../domain/time';
 import type {
   QualityDefectLine,
@@ -45,6 +49,7 @@ interface PullEditDraft {
   inspectorName: string;
   additionalInspectorEmployeeId: string;
   additionalInspectors: QualityAdditionalInspector[];
+  autoInspectorDistribution: boolean;
   sampleCount: number;
   additionalSampleCount: number;
   rejectLimit: number;
@@ -88,8 +93,10 @@ export const QualityLineSamples: React.FC = () => {
   const [productionTagId, setProductionTagId] = useState('');
   const [lineId, setLineId] = useState('');
   const [stationId, setStationId] = useState('');
+  const [expandedInspectorStationId, setExpandedInspectorStationId] = useState('');
   const [inspectorId, setInspectorId] = useState('');
   const [additionalInspectors, setAdditionalInspectors] = useState<QualityAdditionalInspector[]>([]);
+  const [autoInspectorDistribution, setAutoInspectorDistribution] = useState(true);
   const [sampleCount, setSampleCount] = useState(10);
   const [rejectLimit, setRejectLimit] = useState(1);
   const [reasonId, setReasonId] = useState('');
@@ -209,7 +216,15 @@ export const QualityLineSamples: React.FC = () => {
     .filter((tag) => matchesSector(sector, tag.sector))
     .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
   const additionalAssignedCount = additionalInspectors.reduce((sum, item) => sum + item.sampleCount, 0);
-  const primarySampleCount = Math.max(0, sampleCount - additionalAssignedCount);
+  let primarySampleCount = Math.max(0, sampleCount - additionalAssignedCount);
+  if (autoInspectorDistribution && additionalInspectors.length > 0) {
+    const inspectorCount = additionalInspectors.length + 1;
+    if (sampleCount >= inspectorCount) {
+      primarySampleCount = distributeInspectorSampleCounts(sampleCount, inspectorCount)[0];
+    } else {
+      primarySampleCount = 0;
+    }
+  }
   const totalSampleCount = sampleCount;
   const visibleRows = rows.filter((row) => (
     (!lineFilter || row.lineId === lineFilter)
@@ -259,14 +274,20 @@ export const QualityLineSamples: React.FC = () => {
     }
   };
 
-  const addAdditionalInspector = (technicianId: string) => {
+  const applyCreateInspectorDistribution = (
+    inspectors: QualityAdditionalInspector[],
+    totalSampleCount = sampleCount,
+  ) => {
+    if (!autoInspectorDistribution || inspectors.length === 0) return inspectors;
+    if (totalSampleCount < inspectors.length + 1) return inspectors;
+    const counts = distributeInspectorSampleCounts(totalSampleCount, inspectors.length + 1).slice(1);
+    return inspectors.map((item, index) => ({ ...item, sampleCount: counts[index] }));
+  };
+
+  const toggleAdditionalInspector = (technicianId: string) => {
     if (!technicianId) return;
     if (technicianId === selectedStation?.defaultInspectorTechnicianId) {
       toast.error('المراقب الإضافي يجب أن يكون مختلفًا عن المراقب الأساسي.');
-      return;
-    }
-    if (additionalInspectors.some((item) => item.employeeId === technicianId)) {
-      toast.error('تمت إضافة هذا المراقب بالفعل.');
       return;
     }
     const inspector = technicians.find((item) => item.id === technicianId && item.isActive !== false);
@@ -274,11 +295,13 @@ export const QualityLineSamples: React.FC = () => {
       toast.error('اختر فنيًا نشطًا من قائمة فنيي الجودة في الإعدادات.');
       return;
     }
-    setAdditionalInspectors((current) => [...current, {
-      employeeId: inspector.id,
-      employeeName: inspector.name,
-      sampleCount: 1,
-    }]);
+    setAdditionalInspectors((current) => {
+      const exists = current.some((item) => item.employeeId === technicianId);
+      const next = exists
+        ? current.filter((item) => item.employeeId !== technicianId)
+        : [...current, { employeeId: inspector.id, employeeName: inspector.name, sampleCount: 1 }];
+      return applyCreateInspectorDistribution(next);
+    });
   };
 
   const updateAdditionalInspectorCount = (employeeId: string, count: number) => {
@@ -475,6 +498,7 @@ export const QualityLineSamples: React.FC = () => {
               sampleCount: row.additionalSampleCount || 0,
             }]
             : []),
+        autoInspectorDistribution: false,
         sampleCount: row.sampleCount,
         additionalSampleCount: row.additionalSampleCount || 0,
         rejectLimit: row.rejectLimit ?? policies.lineSampleRejectLimit,
@@ -761,14 +785,6 @@ export const QualityLineSamples: React.FC = () => {
     }]),
   ] : [];
   const editStation = editDraft ? editStations.find((station) => station.id === editDraft.stationId) : undefined;
-  const editAdditionalInspectorChoices = technicians
-    .filter((technician) => technician.isActive !== false
-      && technician.id !== editStation?.defaultInspectorTechnicianId
-      && !editDraft?.additionalInspectors.some((item) => item.employeeId === technician.id))
-    .map((technician) => ({
-      value: technician.id,
-      label: `${technician.name} (${technician.code})`,
-    }));
   const editStationInspectorName = editStation?.defaultInspectorName
     || technicians.find((technician) => technician.id === editStation?.defaultInspectorTechnicianId)?.name
     || editDraft?.inspectorName
@@ -1353,19 +1369,77 @@ export const QualityLineSamples: React.FC = () => {
             <span className="qms-pull-selection-title">محطة الفحص والمراقب</span>
             <div className="qms-pull-card-list">
               {stations.map((station) => (
-                <button
-                  type="button"
+                <div
                   key={station.id}
-                  className={`qms-pull-option-card${stationId === station.id ? ' is-selected' : ''}`}
-                  onClick={() => {
-                    setStationId(station.id);
-                    setInspectorId(station.defaultInspectorEmployeeId || '');
-                  }}
+                  className={`qms-station-option${stationId === station.id ? ' is-selected' : ''}`}
                 >
-                  <span className="qms-pull-option-mark is-station">محطة</span>
-                  <span><strong>{station.name}</strong><small>{station.defaultInspectorName || 'المراقب غير محدد'}</small></span>
-                  {stationId === station.id ? <CheckCircle2 size={18} aria-hidden="true" /> : null}
-                </button>
+                  <button
+                    type="button"
+                    className="qms-pull-option-card"
+                    onClick={() => {
+                      setStationId(station.id);
+                      setInspectorId(station.defaultInspectorEmployeeId || '');
+                      setAdditionalInspectors((current) => {
+                        const next = current.filter((item) => item.employeeId !== station.defaultInspectorTechnicianId);
+                        return applyCreateInspectorDistribution(next);
+                      });
+                    }}
+                  >
+                    <span className="qms-pull-option-mark is-station">محطة</span>
+                    <span><strong>{station.name}</strong><small>{station.defaultInspectorName || 'المراقب غير محدد'}</small></span>
+                  </button>
+                  <button
+                    type="button"
+                    className="qms-station-expand"
+                    aria-expanded={expandedInspectorStationId === station.id}
+                    aria-label={expandedInspectorStationId === station.id ? `إغلاق مراقبي محطة ${station.name}` : `فتح مراقبي محطة ${station.name}`}
+                    onClick={() => {
+                      setStationId(station.id);
+                      setInspectorId(station.defaultInspectorEmployeeId || '');
+                      setExpandedInspectorStationId((current) => current === station.id ? '' : station.id);
+                      setAdditionalInspectors((current) => {
+                        const next = current.filter((item) => item.employeeId !== station.defaultInspectorTechnicianId);
+                        return applyCreateInspectorDistribution(next);
+                      });
+                    }}
+                  >
+                    {expandedInspectorStationId === station.id ? <Minus size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
+                  </button>
+                  {expandedInspectorStationId === station.id ? (
+                    <div className="qms-station-inspector-picker">
+                      <div className="qms-station-inspector-primary">
+                        <span className="qms-pull-option-mark is-primary">أساسي</span>
+                        <strong>{station.defaultInspectorName || 'المراقب الأساسي'}</strong>
+                        {autoInspectorDistribution && additionalInspectors.length > 0 && sampleCount >= additionalInspectors.length + 1
+                          ? <b>{distributeInspectorSampleCounts(sampleCount, additionalInspectors.length + 1)[0]} عينة</b>
+                          : <b>{primarySampleCount} عينة</b>}
+                      </div>
+                      <div className="qms-station-inspector-options">
+                        {technicians
+                          .filter((technician) => technician.isActive !== false
+                            && technician.id !== station.defaultInspectorTechnicianId)
+                          .map((technician) => {
+                            const selected = additionalInspectors.some((item) => item.employeeId === technician.id);
+                            const assigned = additionalInspectors.find((item) => item.employeeId === technician.id);
+                            return (
+                              <label key={technician.id} className={selected ? 'is-selected' : ''}>
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  onChange={() => toggleAdditionalInspector(technician.id)}
+                                />
+                                <span><strong>{technician.name}</strong><small>{technician.code}</small></span>
+                                {selected ? <b>{assigned?.sampleCount || 0} عينة</b> : null}
+                              </label>
+                            );
+                          })}
+                      </div>
+                      {additionalInspectorHelp && technicians.length === 0 ? (
+                        <small className="qms-muted">{additionalInspectorHelp}</small>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
               ))}
               {stations.length === 0 ? <p className="qms-muted">لا توجد محطات نشطة.</p> : null}
             </div>
@@ -1392,15 +1466,46 @@ export const QualityLineSamples: React.FC = () => {
           />
           <label>
             <span className="qms-label">إجمالي عينات السحبة</span>
-            <input className="qms-input" type="number" min={1} step={1} value={sampleCount} onChange={(event) => setSampleCount(Number(event.target.value))} />
+            <input
+              className="qms-input"
+              type="number"
+              min={1}
+              step={1}
+              value={sampleCount}
+              onChange={(event) => {
+                const nextCount = Number(event.target.value);
+                setSampleCount(nextCount);
+                if (autoInspectorDistribution) {
+                  setAdditionalInspectors((current) => applyCreateInspectorDistribution(current, nextCount));
+                }
+              }}
+            />
           </label>
         </div>
         <div className="qms-inspector-distribution">
           <div className="qms-inspector-distribution-header">
             <div>
               <strong>توزيع العينات على المراقبين</strong>
-              <small>إجمالي السحبة {totalSampleCount} عينة؛ المراقب الأساسي يأخذ المتبقي تلقائيًا.</small>
+              <small>إجمالي السحبة {totalSampleCount} عينة؛ الباقي يُسجّل للآخر في القائمة.</small>
             </div>
+            <label className="qms-auto-distribution">
+              <input
+                type="checkbox"
+                checked={autoInspectorDistribution}
+                onChange={(event) => {
+                  const enabled = event.target.checked;
+                  setAutoInspectorDistribution(enabled);
+                  if (enabled) {
+                    setAdditionalInspectors((current) => {
+                      if (current.length === 0 || sampleCount < current.length + 1) return current;
+                      const counts = distributeInspectorSampleCounts(sampleCount, current.length + 1).slice(1);
+                      return current.map((item, index) => ({ ...item, sampleCount: counts[index] }));
+                    });
+                  }
+                }}
+              />
+              <span>توزيع تلقائي</span>
+            </label>
           </div>
           <div className="qms-inspector-split">
             <div className="qms-inspector-primary">
@@ -1419,27 +1524,19 @@ export const QualityLineSamples: React.FC = () => {
                     min={1}
                     step={1}
                     value={item.sampleCount}
+                    disabled={autoInspectorDistribution}
                     onChange={(event) => updateAdditionalInspectorCount(item.employeeId, Number(event.target.value))}
                   />
                 </label>
-                <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger" onClick={() => setAdditionalInspectors((current) => current.filter((entry) => entry.employeeId !== item.employeeId))}>إزالة</button>
+                <button
+                  type="button"
+                  className="qms-btn qms-btn-ghost qms-btn-danger"
+                  onClick={() => toggleAdditionalInspector(item.employeeId)}
+                >
+                  إلغاء الاختيار
+                </button>
               </div>
             ))}
-          </div>
-          <div className="qms-add-inspector">
-            <MasterSelect
-              label="إضافة مراقب إضافي"
-              value=""
-              onChange={addAdditionalInspector}
-              placeholder="اختر مراقبًا إضافيًا..."
-              emptyMessage={additionalInspectorHelp}
-              options={additionalInspectorChoices}
-            />
-            {loadError ? (
-              <p className="qms-error qms-inline-error" role="alert">{additionalInspectorHelp}</p>
-            ) : (
-              <small className="qms-muted">{additionalInspectorHelp}</small>
-            )}
           </div>
           {additionalAssignedCount >= sampleCount ? (
             <p className="qms-error qms-inline-error">توزيع المراقبين الإضافيين يستهلك كامل السحبة؛ يجب ترك عينة للمراقب الأساسي.</p>
@@ -1999,48 +2096,129 @@ export const QualityLineSamples: React.FC = () => {
                     stationId: value,
                     inspectorEmployeeId: station?.defaultInspectorEmployeeId || '',
                     inspectorName: station?.defaultInspectorName || '',
+                    additionalInspectors: current.additionalInspectors
+                      .filter((item) => item.employeeId !== station?.defaultInspectorTechnicianId)
                   } : current);
                 }} placeholder="اختر المحطة..." options={editStations.map((station) => ({ value: station.id, label: station.isActive === false ? `${station.name} (متوقفة)` : station.name }))} />
                 <MasterSelect label="الفترة" value={editDraft.slotKey} onChange={(value) => updateEditDraft('slotKey', value)} placeholder="اختر الفترة..." options={editSlotOptions.map((slot) => ({ value: slot.slotKey, label: `${formatEvaluationTime(slot.startTime)}–${formatEvaluationTime(slot.endTime)}${slot.isActive ? '' : ' (متوقفة)'}` }))} />
                 <label><span className="qms-label">مراقب المحطة</span><input className="qms-input" value={editStationInspectorName} readOnly placeholder="اختر محطة الفحص أولاً" /></label>
-                <label><span className="qms-label">إجمالي عينات السحبة</span><input className="qms-input" type="number" min={1} step={1} value={editDraft.sampleCount} onChange={(event) => updateEditDraft('sampleCount', Number(event.target.value))} /></label>
+                <label>
+                  <span className="qms-label">إجمالي عينات السحبة</span>
+                  <input
+                    className="qms-input"
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={editDraft.sampleCount}
+                    onChange={(event) => {
+                      const nextCount = Number(event.target.value);
+                      setEditDraft((current) => {
+                        if (!current) return current;
+                        const inspectors = current.additionalInspectors;
+                        if (!current.autoInspectorDistribution || inspectors.length === 0 || nextCount < inspectors.length + 1) {
+                          return { ...current, sampleCount: nextCount };
+                        }
+                        const counts = distributeInspectorSampleCounts(nextCount, inspectors.length + 1).slice(1);
+                        return {
+                          ...current,
+                          sampleCount: nextCount,
+                          additionalInspectors: inspectors.map((item, index) => ({ ...item, sampleCount: counts[index] })),
+                        };
+                      });
+                    }}
+                  />
+                </label>
                 <label><span className="qms-label">حد الرفض</span><input className="qms-input" type="number" min={0} step={1} value={editDraft.rejectLimit} onChange={(event) => updateEditDraft('rejectLimit', Math.max(0, Number(event.target.value)))} /></label>
               </div>
               <div className="qms-inspector-distribution">
-                <div className="qms-inspector-distribution-header"><strong>توزيع العينات على المراقبين</strong></div>
+                <div className="qms-inspector-distribution-header">
+                  <strong>توزيع العينات على المراقبين</strong>
+                  <label className="qms-auto-distribution">
+                    <input
+                      type="checkbox"
+                      checked={editDraft.autoInspectorDistribution}
+                      onChange={(event) => {
+                        const enabled = event.target.checked;
+                        setEditDraft((current) => {
+                          if (!current) return current;
+                          if (!enabled || current.additionalInspectors.length === 0 || current.sampleCount < current.additionalInspectors.length + 1) {
+                            return { ...current, autoInspectorDistribution: enabled };
+                          }
+                          const counts = distributeInspectorSampleCounts(current.sampleCount, current.additionalInspectors.length + 1).slice(1);
+                          return {
+                            ...current,
+                            autoInspectorDistribution: enabled,
+                            additionalInspectors: current.additionalInspectors.map((item, index) => ({ ...item, sampleCount: counts[index] })),
+                          };
+                        });
+                      }}
+                    />
+                    <span>توزيع تلقائي</span>
+                  </label>
+                </div>
                 <div className="qms-inspector-split">
                   <div className="qms-inspector-primary">
                     <span className="qms-pull-option-mark is-primary">أساسي</span>
-                    <span><strong>{editStationInspectorName || 'المراقب الأساسي'}</strong><small>المتبقي: {editDraft.sampleCount - editDraft.additionalInspectors.reduce((sum, item) => sum + item.sampleCount, 0)} عينة</small></span>
+                    <span>
+                      <strong>{editStationInspectorName || 'المراقب الأساسي'}</strong>
+                      <small>
+                        {editDraft.autoInspectorDistribution && editDraft.additionalInspectors.length > 0 && editDraft.sampleCount >= editDraft.additionalInspectors.length + 1
+                          ? `العدد التلقائي: ${distributeInspectorSampleCounts(editDraft.sampleCount, editDraft.additionalInspectors.length + 1)[0]} عينة`
+                          : `المتبقي: ${editDraft.sampleCount - editDraft.additionalInspectors.reduce((sum, item) => sum + item.sampleCount, 0)} عينة`}
+                      </small>
+                    </span>
                   </div>
                   {editDraft.additionalInspectors.map((item) => (
                     <div className="qms-inspector-additional" key={item.employeeId}>
                       <span className="qms-pull-option-mark is-additional">إضافي</span>
                       <span className="qms-inspector-additional-name"><strong>{item.employeeName}</strong></span>
-                      <label><span>العدد</span><input className="qms-input" type="number" min={1} step={1} value={item.sampleCount} onChange={(event) => updateEditDraft('additionalInspectors', editDraft.additionalInspectors.map((entry) => entry.employeeId === item.employeeId
+                      <label><span>العدد</span><input className="qms-input" type="number" min={1} step={1} value={item.sampleCount} disabled={editDraft.autoInspectorDistribution} onChange={(event) => updateEditDraft('additionalInspectors', editDraft.additionalInspectors.map((entry) => entry.employeeId === item.employeeId
                         ? { ...entry, sampleCount: Math.max(0, Math.floor(Number(event.target.value))) }
                         : entry))} /></label>
-                      <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger" onClick={() => updateEditDraft('additionalInspectors', editDraft.additionalInspectors.filter((entry) => entry.employeeId !== item.employeeId))}>إزالة</button>
+                      <button type="button" className="qms-btn qms-btn-ghost qms-btn-danger" onClick={() => {
+                        setEditDraft((current) => {
+                          if (!current) return current;
+                          const next = current.additionalInspectors.filter((entry) => entry.employeeId !== item.employeeId);
+                          if (!current.autoInspectorDistribution || next.length === 0 || current.sampleCount < next.length + 1) {
+                            return { ...current, additionalInspectors: next };
+                          }
+                          const counts = distributeInspectorSampleCounts(current.sampleCount, next.length + 1).slice(1);
+                          return { ...current, additionalInspectors: next.map((entry, index) => ({ ...entry, sampleCount: counts[index] })) };
+                        });
+                      }}>إلغاء الاختيار</button>
                     </div>
                   ))}
                 </div>
-                <div className="qms-add-inspector">
-                  <MasterSelect
-                    label="إضافة مراقب إضافي"
-                    value=""
-                    onChange={(employeeId) => {
-                      const employee = masters.employees.find((item) => item.id === employeeId);
-                      if (!employee || !editAdditionalInspectorChoices.some((option) => option.value === employee.id)) return;
-                      updateEditDraft('additionalInspectors', [...editDraft.additionalInspectors, {
-                        employeeId: employee.id || '',
-                        employeeName: employee.name,
-                        sampleCount: 1,
-                      }]);
-                    }}
-                    placeholder="اختر مراقبًا إضافيًا..."
-                    options={editAdditionalInspectorChoices}
-                  />
-                </div>
+                <fieldset className="qms-inspector-checkboxes">
+                  <legend>اختر المراقبين الإضافيين</legend>
+                  {technicians
+                    .filter((technician) => technician.isActive !== false
+                      && technician.id !== editStation?.defaultInspectorTechnicianId)
+                    .map((technician) => (
+                      <label key={technician.id}>
+                        <input
+                          type="checkbox"
+                          checked={editDraft.additionalInspectors.some((item) => item.employeeId === technician.id)}
+                          onChange={() => {
+                            setEditDraft((current) => {
+                              if (!current) return current;
+                              const exists = current.additionalInspectors.some((item) => item.employeeId === technician.id);
+                              const next = exists
+                                ? current.additionalInspectors.filter((item) => item.employeeId !== technician.id)
+                                : [...current.additionalInspectors, { employeeId: technician.id, employeeName: technician.name, sampleCount: 1 }];
+                              if (!current.autoInspectorDistribution || next.length === 0 || current.sampleCount < next.length + 1) {
+                                return { ...current, additionalInspectors: next };
+                              }
+                              const counts = distributeInspectorSampleCounts(current.sampleCount, next.length + 1).slice(1);
+                              return { ...current, additionalInspectors: next.map((item, index) => ({ ...item, sampleCount: counts[index] })) };
+                            });
+                          }}
+                        />
+                        <span>{technician.name}</span>
+                        <small>{technician.code}</small>
+                      </label>
+                    ))}
+                </fieldset>
               </div>
               <h3 className="qms-subtitle">العيوب المسجلة</h3>
               {can('quality.defects.record') ? (

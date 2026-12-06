@@ -17,6 +17,7 @@
 - Deleting a pull removes its defect detail documents in the same Firestore batch so no orphaned defects remain.
 - The analytics dashboard combines completed line pulls, completed pallet inspections, and hourly samples. Defect reason charts use each record's defect detail rows; overall defect totals use the parent record's defect count.
 - The line-sample matrix distinguishes accepted, rejected, pending, stopped/no-sample, and unrecorded periods.
+- Quality summaries support day, date-range, and month filters; the final inspector table ranks each inspector by defects, pulls, or samples.
 
 ## End-to-End Scenarios
 - [ ] Final Inspection `passed` saves inspection and updates work order quality summary.

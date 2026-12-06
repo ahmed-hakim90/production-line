@@ -11,6 +11,25 @@ export interface AdditionalInspectorAssignmentInput {
   sampleCount: number;
 }
 
+export function distributeInspectorSampleCounts(
+  totalSampleCount: number,
+  inspectorCount: number,
+): number[] {
+  if (!Number.isInteger(totalSampleCount) || totalSampleCount < 1) {
+    throw new Error('إجمالي العينات يجب أن يكون عددًا صحيحًا موجبًا.');
+  }
+  if (!Number.isInteger(inspectorCount) || inspectorCount < 1) {
+    throw new Error('يجب اختيار مراقب واحد على الأقل.');
+  }
+  if (totalSampleCount < inspectorCount) {
+    throw new Error('يجب أن يكون إجمالي العينات لا يقل عن عدد المراقبين المحددين.');
+  }
+  const baseCount = Math.floor(totalSampleCount / inspectorCount);
+  const remainder = totalSampleCount % inspectorCount;
+  return Array.from({ length: inspectorCount }, (_, index) =>
+    baseCount + (index === inspectorCount - 1 ? remainder : 0));
+}
+
 export function validateAdditionalInspectorAssignments(
   assignments: AdditionalInspectorAssignmentInput[],
   primaryInspectorId: string,

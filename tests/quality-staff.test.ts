@@ -8,6 +8,7 @@ import {
   staffAssignmentDocId,
 } from '../modules/quality/domain/staff.ts';
 import type { QualityStaffAssignment } from '../modules/quality/model.ts';
+import { distributeInspectorSampleCounts } from '../modules/quality/domain/samples.ts';
 
 const employee = {
   id: 'emp-1',
@@ -140,5 +141,10 @@ assert.equal(checkPermission({ 'quality.print': true }, 'quality.pallets.view'),
 assert.equal(checkPermission({ 'quality.print': true }, 'quality.workers.view'), false);
 assert.equal(checkPermission({ 'quality.settings.manage': true }, 'quality.workers.manage'), true);
 assert.equal(checkPermission({ 'quality.workers.view': false, 'quality.settings.view': true }, 'quality.workers.view'), false);
+
+assert.deepEqual(distributeInspectorSampleCounts(7, 3), [2, 2, 3]);
+assert.deepEqual(distributeInspectorSampleCounts(10, 3), [3, 3, 4]);
+assert.deepEqual(distributeInspectorSampleCounts(6, 3), [2, 2, 2]);
+assert.throws(() => distributeInspectorSampleCounts(2, 3), /لا يقل عن عدد المراقبين/);
 
 console.log('quality staff checks passed');

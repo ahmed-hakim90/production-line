@@ -257,6 +257,24 @@
 .qms-pull-option-card small { color: #64748b; font-size: 0.72rem; }
 .qms-pull-option-card.is-selected small { color: var(--qms-primary-dark); }
 .qms-pull-option-card > svg { margin-inline-start: auto; color: var(--qms-primary); flex: 0 0 auto; }
+.qms-station-option { position: relative; min-width: 0; border: 1px solid transparent; border-radius: 14px; overflow: hidden; }
+.qms-station-option.is-selected { border: 2px solid var(--qms-primary); background: #fff; box-shadow: 0 3px 12px rgba(193, 16, 28, 0.12); }
+.qms-station-option .qms-pull-option-card { border: 0; border-radius: 0; }
+.qms-station-expand { position: absolute; inset-block-start: 13px; inset-inline-end: 13px; z-index: 2; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--qms-primary); border-radius: 9px; background: #fff; color: var(--qms-primary); cursor: pointer; }
+.qms-station-expand:hover { border-color: var(--qms-primary); color: var(--qms-primary); background: #fff1f2; }
+.qms-station-inspector-picker { display: grid; gap: 7px; border-top: 1px solid #e2e8f0; padding: 8px; background: #fff; }
+.qms-station-inspector-primary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; min-height: 38px; border-radius: 9px; background: #f8fafc; padding: 5px 7px; }
+.qms-station-inspector-primary strong { min-width: 0; font-size: 0.72rem; overflow-wrap: anywhere; }
+.qms-station-inspector-primary b { color: #166534; font-size: 0.72rem; white-space: nowrap; }
+.qms-station-inspector-primary .qms-pull-option-mark { width: 38px; min-height: 38px; }
+.qms-station-inspector-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.qms-station-inspector-options label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 42px; border: 1px solid #e2e8f0; border-radius: 9px; padding: 5px 7px; background: #fff; cursor: pointer; }
+.qms-station-inspector-options label.is-selected { border-color: var(--qms-primary); background: #fff1f2; }
+.qms-station-inspector-options input { width: 17px; height: 17px; accent-color: var(--qms-primary); }
+.qms-station-inspector-options label > span { display: grid; min-width: 0; gap: 1px; }
+.qms-station-inspector-options label strong { font-size: 0.68rem; overflow-wrap: anywhere; }
+.qms-station-inspector-options label small { color: #64748b; font-size: 0.62rem; direction: ltr; text-align: start; }
+.qms-station-inspector-options label b { color: var(--qms-primary-dark); font-size: 0.66rem; white-space: nowrap; }
 .qms-pull-option-mark { display: grid; place-items: center; width: 42px; min-height: 42px; flex: 0 0 auto; border-radius: 10px; background: #fff1f2; color: #991b1b; font-size: 0.68rem; font-weight: 800; }
 .qms-pull-option-mark.is-station { background: #fef3c7; color: #92400e; }
 .qms-pull-option-mark.is-primary { background: #dcfce7; color: #166534; }
@@ -272,6 +290,16 @@
 .qms-inspector-primary small, .qms-inspector-additional-name small { color: #64748b; font-size: 0.72rem; }
 .qms-inspector-additional label { display: grid; width: 90px; gap: 3px; color: #64748b; font-size: 0.68rem; font-weight: 700; }
 .qms-inspector-additional label .qms-input { min-height: 38px; }
+.qms-auto-distribution { display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 7px 9px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; color: #334155; font-size: 0.76rem; font-weight: 800; cursor: pointer; }
+.qms-auto-distribution input { width: 17px; height: 17px; accent-color: var(--qms-primary); }
+.qms-inspector-checkboxes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; border: 0; padding: 0; }
+.qms-inspector-checkboxes legend { grid-column: 1 / -1; margin-bottom: 2px; color: #334155; font-size: 0.78rem; font-weight: 800; }
+.qms-inspector-checkboxes label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; min-height: 44px; border: 1px solid #e2e8f0; border-radius: 10px; padding: 7px 9px; background: #fff; cursor: pointer; }
+.qms-inspector-checkboxes label:has(input:checked) { border-color: var(--qms-primary); background: #fff1f2; }
+.qms-inspector-checkboxes input { grid-row: 1 / 3; width: 18px; height: 18px; accent-color: var(--qms-primary); }
+.qms-inspector-checkboxes label span { min-width: 0; color: #334155; font-size: 0.76rem; font-weight: 800; overflow-wrap: anywhere; }
+.qms-inspector-checkboxes label small { color: #64748b; font-size: 0.68rem; direction: ltr; text-align: start; }
+.qms-inspector-checkboxes .qms-muted { grid-column: 1 / -1; }
 .qms-add-inspector { width: min(100%, 360px); margin-top: 10px; }
 .qms-inline-error { margin: 10px 0 0; border: 1px solid #fecaca; border-radius: 10px; padding: 8px 10px; }
 .qms-defect-edit-row { display: flex !important; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
@@ -658,11 +686,31 @@
 .qms-line-defect-empty.is-clear { color: #15803d; }
 .qms-hourly-total-row { background: #f1f5f9; color: #334155; font-weight: 800; }
 .qms-hourly-total-row td { border-top: 2px solid #cbd5e1; }
+.qms-summary-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; align-items: end; margin-bottom: 12px; }
+.qms-summary-filters > label { min-width: 0; }
+.qms-station-filter { position: relative; min-width: 0; }
+.qms-station-filter[open] { z-index: 40; }
+.qms-station-filter > summary { display: flex; align-items: center; cursor: pointer; list-style: none; }
+.qms-station-filter > summary::-webkit-details-marker { display: none; }
+.qms-station-filter-options { position: absolute; inset-inline: 0; top: calc(100% + 4px); display: grid; gap: 4px; max-height: 260px; overflow-y: auto; border: 1px solid var(--qms-border); border-radius: 10px; background: var(--qms-surface); padding: 8px; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14); }
+.qms-station-filter-options > .qms-btn { justify-self: start; }
+.qms-station-filter-option { display: flex; min-height: 40px; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 8px; cursor: pointer; }
+.qms-station-filter-option:hover { background: var(--qms-surface-subtle); }
+.qms-station-filter-option input { width: 18px; height: 18px; flex: 0 0 auto; accent-color: var(--qms-primary); }
+.qms-station-filter-option span { overflow-wrap: anywhere; font-size: 0.78rem; }
+.qms-inspector-summary { margin-top: 12px; }
+.qms-inspector-summary-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 10px; }
+.qms-inspector-summary-heading .qms-subtitle { margin: 0; }
+.qms-inspector-sort { display: block; width: min(100%, 240px); margin: 0 0 10px auto; }
+.qms-inspector-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; margin-bottom: 10px; }
+.qms-inspector-summary.is-exporting .qms-inspector-actions,
+.qms-inspector-summary.is-exporting .qms-inspector-sort { display: none !important; }
+.qms-inspector-summary .qms-table { min-width: 420px; }
 .qms-daily-inspection { display: grid; gap: 12px; }
 .qms-daily-inspection-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .qms-daily-inspection-kpis .qms-card { padding: 12px; }
 .qms-daily-inspection-kpis .qms-kpi strong { font-size: 1.2rem; }
-.qms-daily-inspection-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.qms-daily-inspection-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .qms-daily-inspection-panel { min-width: 0; padding: 12px; }
 .qms-daily-inspection-panel > .qms-subtitle { min-height: 28px; margin: 0 0 8px; }
 .qms-daily-inspection-table { font-size: 0.72rem; }
@@ -679,12 +727,38 @@
 .qms-daily-defect-toggle { display: block; margin-top: 3px; border: 0; border-radius: 6px; background: #eff6ff; color: #1d4ed8; padding: 3px 7px; font-size: 0.62rem; font-weight: 800; cursor: pointer; }
 .qms-daily-defect-toggle:hover { background: #dbeafe; }
 .qms-daily-defect-details { display: grid; gap: 2px; margin-top: 3px; color: #991b1b; font-size: 0.62rem; }
-@media (max-width: 1100px) {
+@media (max-width: 760px) {
   .qms-daily-inspection-grid { grid-template-columns: 1fr; }
+  .qms-inspector-sort { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .qms-line-stat, .qms-line-pull-row, .qms-hour-separator-toggle > svg:last-child { transition: none; }
   .qms-line-stat:hover { transform: none; }
+}
+@media print {
+  @page { size: A4 landscape; margin: 12mm; }
+  body * { visibility: hidden !important; }
+  .qms-inspector-summary,
+  .qms-inspector-summary * { visibility: visible !important; }
+  .qms-inspector-summary {
+    position: absolute !important;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: 100%;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    box-shadow: none;
+    background: #fff;
+  }
+  .qms-inspector-summary > .qms-collapsible-content { display: block !important; margin-top: 6mm; }
+  .qms-inspector-summary .qms-inspector-sort,
+  .qms-inspector-summary .qms-inspector-actions,
+  .qms-inspector-summary .qms-collapsible-chevron { display: none !important; }
+  .qms-inspector-summary .qms-table-wrap { overflow: visible; }
+  .qms-inspector-summary .qms-table { min-width: 0; font-size: 10pt; }
+  .qms-inspector-summary .qms-table th,
+  .qms-inspector-summary .qms-table td { padding: 7px 9px; }
 }
 .qms-plastic-entry-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin-top: 12px; }
 .qms-plastic-reasons { min-width: 0; flex: 1; margin: 0; border: 0; padding: 0; }
@@ -750,6 +824,7 @@
   .qms-reject-limit { align-items: stretch; flex-direction: column; }
   .qms-reject-limit-control { width: 100%; }
   .qms-pull-form-grid, .qms-additional-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qms-inspector-checkboxes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .qms-additional-toggle { grid-column: 1 / -1; }
   .qms-completion-footer { align-items: stretch; flex-direction: column; }
   .qms-edit-pull-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1218,6 +1293,7 @@
   .qms-name-catalog-actions { gap: 8px; }
   .qms-name-catalog-action { min-height: 40px; padding: 6px 9px; }
   .qms-pull-form-grid, .qms-additional-fields { grid-template-columns: 1fr; }
+  .qms-inspector-checkboxes { grid-template-columns: 1fr; }
   .qms-additional-toggle, .qms-additional-fields { grid-column: 1; }
   .qms-edit-pull-grid { grid-template-columns: 1fr; }
   .qms-decision-options { flex-direction: column; }
@@ -1227,6 +1303,7 @@
   .qms-line-stat-copy > span { font-size: 0.66rem; }
   .qms-line-stat-copy > strong { font-size: 1.1rem; }
   .qms-pull-card-list { grid-template-columns: 1fr; }
+  .qms-station-inspector-options { grid-template-columns: 1fr; }
   .qms-inspector-primary, .qms-inspector-additional { align-items: flex-start; flex-wrap: wrap; }
   .qms-inspector-additional label { width: 100%; }
 }
