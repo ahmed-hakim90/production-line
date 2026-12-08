@@ -28,6 +28,7 @@
 - [ ] Rework status transitions (`open`, `in_progress`, `done`, `scrap`) persist correctly.
 
 ## Printing and Reports
+- Scrap entry stores line, product, catalog reason, catalog responsible name, quantity, and report date. Filter by month or date range and by lines/products present in that section and period. The home and seria lists/printouts stay separate; reason and responsible catalogs support add, rename, single delete, and selected bulk delete.
 - [ ] Final Inspection print/PDF uses dedicated print template output.
 - [ ] IPQC print/PDF uses dedicated print template output.
 - [ ] Rework print/PDF uses dedicated print template output.

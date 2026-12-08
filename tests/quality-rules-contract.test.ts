@@ -14,6 +14,7 @@ assert.match(rules, /match \/quality_pallets\/\{docId\}/);
 assert.match(rules, /function pl_qualityCanRecordDefects\(\)/);
 assert.match(rules, /match \/quality_saved_filters\/\{docId\}/);
 assert.match(rules, /match \/quality_scrap_reasons\/\{docId\}/);
+assert.match(rules, /match \/quality_scrap_responsibles\/\{docId\}/);
 assert.match(rules, /match \/quality_second_sort_reasons\/\{docId\}/);
 assert.match(rules, /match \/quality_second_sort_returns\/\{docId\}/);
 assert.match(rules, /match \/quality_carton_receipts\/\{docId\}/);

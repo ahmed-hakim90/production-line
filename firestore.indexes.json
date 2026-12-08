@@ -73,6 +73,14 @@
       ]
     },
     {
+      "collectionGroup": "quality_scrap_responsibles",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tenantId", "order": "ASCENDING" },
+        { "fieldPath": "nameKey", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "quality_second_sort_reasons",
       "queryScope": "COLLECTION",
       "fields": [

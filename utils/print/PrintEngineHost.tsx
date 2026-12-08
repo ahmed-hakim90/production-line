@@ -75,6 +75,9 @@ export function PrintEngineProvider({ children }: { children: ReactNode }) {
     documentTitle: job?.documentTitle,
     pageStyle,
     ignoreGlobalStyles: job?.ignoreGlobalStyles === true,
+    onPrintError: (location, error) => {
+      toast.error(`تعذر إكمال الطباعة (${location === 'print' ? 'فتح نافذة الطباعة' : 'تجهيز المستند'}): ${error.message}`);
+    },
     onAfterPrint: () => {
       afterPrintRef.current?.();
       clearJob();

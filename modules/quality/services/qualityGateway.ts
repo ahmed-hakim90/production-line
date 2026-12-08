@@ -31,6 +31,7 @@ export const QMS_COLLECTIONS = {
   PERIOD_STATUSES: 'quality_line_period_statuses',
   SCRAP: 'quality_scrap_reports',
   SCRAP_REASONS: 'quality_scrap_reasons',
+  SCRAP_RESPONSIBLES: 'quality_scrap_responsibles',
   SECOND_SORT: 'quality_second_sort_reports',
   SECOND_SORT_REASONS: 'quality_second_sort_reasons',
   SECOND_SORT_RETURNS: 'quality_second_sort_returns',

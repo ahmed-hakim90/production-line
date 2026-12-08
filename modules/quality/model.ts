@@ -258,6 +258,7 @@ export interface QualityScrapReport {
   quantity: number;
   reasonId?: string;
   reasonLabel: string;
+  responsibleName?: string;
   /** Hourly scrap stores one product for every period. Manual rows leave this empty. */
   periods?: QualityScrapPeriod[];
   slotKey?: string;

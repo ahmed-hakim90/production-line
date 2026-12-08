@@ -150,6 +150,7 @@ export interface ScrapPrintRow {
   productName: string;
   reasonLabel: string;
   reasonCode: string;
+  responsibleName?: string;
   quantity: number;
   slotName: string;
 }

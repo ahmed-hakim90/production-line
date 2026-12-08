@@ -25,7 +25,7 @@ interface CatalogSpec {
   manage: Permission;
   emptyMessage: string;
   duplicateMessage: string;
-  auditAction: 'QUALITY_SCRAP_REASON' | 'QUALITY_SECOND_SORT_REASON' | 'QUALITY_INCOMING_CATALOG' | 'INJECTION_SETTINGS';
+  auditAction: 'QUALITY_SCRAP_REASON' | 'QUALITY_SCRAP_RESPONSIBLE' | 'QUALITY_SECOND_SORT_REASON' | 'QUALITY_INCOMING_CATALOG' | 'INJECTION_SETTINGS';
   auditLabel: string;
   trackActive?: boolean;
   maxLength?: number;
@@ -164,6 +164,17 @@ export const qualityScrapReasonService = nameCatalog({
   duplicateMessage: 'سبب الهالك موجود بالفعل.',
   auditAction: 'QUALITY_SCRAP_REASON',
   auditLabel: 'سبب هالك',
+});
+
+export const qualityScrapResponsibleService = nameCatalog({
+  collectionName: QMS_COLLECTIONS.SCRAP_RESPONSIBLES,
+  view: 'quality.scrap.view',
+  manage: 'quality.scrap.manage',
+  emptyMessage: 'اكتب اسم مسبب الهالك.',
+  duplicateMessage: 'مسبب الهالك موجود بالفعل.',
+  auditAction: 'QUALITY_SCRAP_RESPONSIBLE',
+  auditLabel: 'مسبب هالك',
+  maxLength: 120,
 });
 
 export const qualitySecondSortReasonService = nameCatalog({

@@ -116,10 +116,11 @@ assert.equal(periods[0].lineName, 'خط 1');
 assert.equal(periods[0].reason, 'عطل');
 
 const scrap = scrapPrintModel([
-  { id: '1', reportDate: '2026-10-28', lineName: 'خط 1', productName: 'منتج', reasonLabel: 'خدش', reasonCode: 'FIN-SCRATCH', quantity: 1, slotName: '' },
+  { id: '1', reportDate: '2026-10-28', lineName: 'خط 1', productName: 'منتج', reasonLabel: 'خدش', reasonCode: 'FIN-SCRATCH', responsibleName: 'مناولة', quantity: 1, slotName: '' },
   { id: '2', reportDate: '2026-10-28', lineName: 'خط 1', productName: 'منتج', reasonLabel: 'خدش', reasonCode: 'FIN-SCRATCH', quantity: 3, slotName: '' },
 ]);
 assert.equal(scrap.total, 4);
+assert.equal(scrap.rows[0].responsibleName, 'مناولة');
 assert.equal(scrap.shares[0].share, 1);
 assert.match(formatQualityShare(scrap.shares[0].share), /٪/);
 assert.notEqual(formatQualityShare(1), formatQualityShare(0));

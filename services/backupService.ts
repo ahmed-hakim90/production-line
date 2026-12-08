@@ -175,6 +175,7 @@ const ALL_COLLECTIONS = [
   'quality_line_period_statuses',
   'quality_scrap_reports',
   'quality_scrap_reasons',
+  'quality_scrap_responsibles',
   'quality_second_sort_reports',
   'quality_second_sort_reasons',
   'quality_second_sort_returns',

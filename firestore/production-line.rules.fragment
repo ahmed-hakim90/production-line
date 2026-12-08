@@ -2558,6 +2558,26 @@
       allow delete: if pl_qualityRead() && pl_qualityCanScrap();
     }
 
+    match /quality_scrap_responsibles/{docId} {
+      allow read: if pl_qualityRead();
+      allow create: if pl_qualityCreate() && pl_qualityCanScrap()
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.nameKey is string
+        && request.resource.data.nameKey.size() > 0
+        && request.resource.data.nameKey.size() <= 120;
+      allow update: if (pl_sameTenantOrLegacyUpdate() || pl_superAdminTenantScopedUpdateOk()) && pl_qualityCanScrap()
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.nameKey is string
+        && request.resource.data.nameKey.size() > 0
+        && request.resource.data.nameKey.size() <= 120
+        && request.resource.data.tenantId == resource.data.tenantId;
+      allow delete: if pl_qualityRead() && pl_qualityCanScrap();
+    }
+
     match /quality_second_sort_reports/{docId} {
       allow read: if pl_qualityRead();
       allow create: if pl_qualityCreate() && pl_qualityCanSecondSort();

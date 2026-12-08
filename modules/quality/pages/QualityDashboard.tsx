@@ -1,35 +1,174 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { saveAs } from 'file-saver';
+import {
+  Activity,
+  AlertTriangle,
+  Award,
+  ClipboardCheck,
+  Factory,
+  House,
+  Layers3,
+  RotateCcw,
+  Target,
+} from 'lucide-react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  ComposedChart,
   Legend,
   LabelList,
-  Line,
-  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 import { usePermission } from '@/utils/permissions';
+import type { QualitySector } from '../domain/sector';
 import { localDateIso } from '../domain/time';
 import { totalLinePullSampleCount } from '../domain/samples';
 import {
   buildQualityAnalytics,
   heatmapColor,
-  paretoTopCauseCount,
   type ProductChartSort,
   type QualityAnalyticsRecord,
 } from '../domain/analytics';
 import { qualityPalletService } from '../services/qualityPalletService';
+import { qualityProductionQuery } from '../services/qualityProductionQuery';
 import { qualitySampleService } from '../services/qualitySampleService';
 import { qualityUserMessage } from '../services/qualityGateway';
-import { MasterSelect, QmsPage, useQualityMasters } from '../qms/QmsChrome';
+import { QmsPage, useQualityMasters } from '../qms/QmsChrome';
 import '../qms/qms.css';
+
+const formatNumber = (value: number) => value.toLocaleString('en-US');
+const formatPercent = (value: number, digits = 2) => `${value.toFixed(digits)}%`;
+const escapeCsv = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
+const currentMonth = () => localDateIso().slice(0, 7);
+const monthRange = (month: string) => {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const lastDay = new Date(year, monthNumber, 0).getDate();
+  return {
+    from: `${month}-01`,
+    to: `${month}-${String(lastDay).padStart(2, '0')}`,
+  };
+};
+
+function MultiCheckboxFilter(props: {
+  label: string;
+  options: Array<{ value: string; label: string }>;
+  selectedValues: string[];
+  onChange: (values: string[]) => void;
+}) {
+  const allSelected = props.selectedValues.length === 0;
+  const toggleOption = (value: string, checked: boolean) => {
+    const next = allSelected
+      ? props.options.map((option) => option.value).filter((optionValue) => optionValue !== value)
+      : checked
+        ? [...props.selectedValues, value]
+        : props.selectedValues.filter((optionValue) => optionValue !== value);
+    props.onChange(next.length === props.options.length ? [] : next);
+  };
+
+  return (
+    <details className="qms-dashboard-multi-filter">
+      <summary aria-label={`${props.label}: ${allSelected ? 'الكل' : `تم تحديد ${formatNumber(props.selectedValues.length)}`}`}>
+        <span className="qms-label">{props.label}</span>
+        <strong>{allSelected ? 'الكل' : `تم تحديد ${formatNumber(props.selectedValues.length)}`}</strong>
+      </summary>
+      <div className="qms-dashboard-multi-options" role="group" aria-label={props.label}>
+        <label className="qms-dashboard-checkbox">
+          <input type="checkbox" checked={allSelected} onChange={() => props.onChange([])} />
+          <span>كل الخيارات</span>
+        </label>
+        {props.options.map((option) => (
+          <label className="qms-dashboard-checkbox" key={option.value}>
+            <input
+              type="checkbox"
+              checked={allSelected || props.selectedValues.includes(option.value)}
+              onChange={(event) => toggleOption(option.value, event.currentTarget.checked)}
+            />
+            <span>{option.label}</span>
+          </label>
+        ))}
+        {props.options.length === 0 ? <p className="qms-muted">لا توجد خيارات ضمن الفترة المحددة.</p> : null}
+      </div>
+    </details>
+  );
+}
+
+function DashboardSectorFilter(props: {
+  value: QualitySector | 'all';
+  onChange: (value: QualitySector | 'all') => void;
+}) {
+  const options: Array<{ value: QualitySector | 'all'; label: string; Icon: typeof Factory }> = [
+    { value: 'all', label: 'كل الأقسام', Icon: Layers3 },
+    { value: 'home', label: 'المنزلي', Icon: House },
+    { value: 'seria', label: 'السريا', Icon: Factory },
+  ];
+
+  return (
+    <div className="qms-dashboard-sector-filter" role="group" aria-label="تصفية حسب قسم الإنتاج">
+      {options.map(({ value, label, Icon }) => (
+        <button
+          key={value}
+          type="button"
+          className={props.value === value ? 'qms-dashboard-sector-option is-active' : 'qms-dashboard-sector-option'}
+          aria-pressed={props.value === value}
+          onClick={() => props.onChange(value)}
+        >
+          <Icon size={17} aria-hidden="true" />
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function AnalyticsMetric(props: {
+  title: string;
+  value: string;
+  detail?: string;
+  tone: 'indigo' | 'red' | 'green' | 'amber' | 'blue' | 'violet';
+  Icon: typeof Activity;
+}) {
+  return (
+    <article className={`qms-card qms-kpi qms-analytics-metric qms-analytics-metric--${props.tone}`}>
+      <span className="qms-analytics-metric-icon"><props.Icon size={21} aria-hidden="true" /></span>
+      <div className="qms-analytics-metric-copy">
+        <span className="qms-analytics-metric-title">{props.title}</span>
+        <strong title={props.value}>{props.value}</strong>
+        {props.detail ? <small>{props.detail}</small> : null}
+      </div>
+    </article>
+  );
+}
+
+function wrapAxisLabel(value: string, maxCharacters: number): string[] {
+  const lines: string[] = [];
+  let current = '';
+  value.trim().split(/\s+/u).filter(Boolean).forEach((word) => {
+    if (current && current.length + word.length + 1 > maxCharacters) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = current ? `${current} ${word}` : word;
+    }
+  });
+  if (current) lines.push(current);
+  return lines;
+}
+
+function WrappedAxisTick(props: { x?: number; y?: number; maxCharacters?: number; payload?: { value?: unknown } }) {
+  const x = props.x ?? 0;
+  const y = props.y ?? 0;
+  const lines = wrapAxisLabel(String(props.payload?.value ?? ''), props.maxCharacters ?? 12);
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text x={0} y={0} textAnchor="middle" direction="rtl" fill="#334155" fontSize={12} fontWeight={800}>
+        {lines.map((line, index) => <tspan key={`${line}-${index}`} x={0} dy={index === 0 ? 14 : 16}>{line}</tspan>)}
+      </text>
+    </g>
+  );
+}
 
 function TotalInspectionsCanvas(props: { sampleCount: number; defectCount: number; defectRate: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -48,7 +187,7 @@ function TotalInspectionsCanvas(props: { sampleCount: number; defectCount: numbe
       context.setTransform(scale, 0, 0, scale, 0, 0);
       context.clearRect(0, 0, bounds.width, bounds.height);
       context.direction = 'rtl';
-      context.font = '12px Cairo, Segoe UI, sans-serif';
+      context.font = '14px Cairo, Segoe UI, sans-serif';
 
       const left = 64;
       const right = 18;
@@ -70,12 +209,12 @@ function TotalInspectionsCanvas(props: { sampleCount: number; defectCount: numbe
         context.moveTo(left, y);
         context.lineTo(left + chartWidth, y);
         context.stroke();
-        context.fillText(Math.round(value).toLocaleString('ar-EG'), left - 8, y);
+        context.fillText(formatNumber(Math.round(value)), left - 8, y);
       }
 
       const bars = [
-        { label: 'العينات المفحوصة', value: props.sampleCount, color: '#4f46e5', capsule: props.sampleCount.toLocaleString('ar-EG') },
-        { label: 'العيوب المكتشفة', value: props.defectCount, color: '#dc2626', capsule: `${props.defectCount.toLocaleString('ar-EG')} (${props.defectRate.toFixed(1)}٪)` },
+        { label: 'العينات المفحوصة', value: props.sampleCount, color: '#4f46e5', capsule: formatNumber(props.sampleCount) },
+        { label: 'العيوب المكتشفة', value: props.defectCount, color: '#dc2626', capsule: `${formatNumber(props.defectCount)} (${formatPercent(props.defectRate, 1)})` },
       ];
       const barWidth = Math.min(112, chartWidth / 4);
       bars.forEach((bar, index) => {
@@ -87,21 +226,21 @@ function TotalInspectionsCanvas(props: { sampleCount: number; defectCount: numbe
         context.roundRect(center - barWidth / 2, barTop, barWidth, barHeight, [8, 8, 0, 0]);
         context.fill();
 
-        context.font = '700 11px Cairo, Segoe UI, sans-serif';
+        context.font = '700 13px Cairo, Segoe UI, sans-serif';
         const capsuleWidth = Math.min(chartWidth / 2 - 8, Math.max(64, context.measureText(bar.capsule).width + 20));
         const capsuleX = center - capsuleWidth / 2;
         const capsuleY = Math.max(4, barTop - 34);
         context.fillStyle = bar.color;
         context.beginPath();
-        context.roundRect(capsuleX, capsuleY, capsuleWidth, 24, 12);
+        context.roundRect(capsuleX, capsuleY, capsuleWidth, 28, 14);
         context.fill();
         context.fillStyle = '#fff';
         context.textAlign = 'center';
         context.textBaseline = 'middle';
-        context.fillText(bar.capsule, center, capsuleY + 12, capsuleWidth - 8);
+        context.fillText(bar.capsule, center, capsuleY + 14, capsuleWidth - 8);
 
         context.fillStyle = '#334155';
-        context.font = '12px Cairo, Segoe UI, sans-serif';
+        context.font = '14px Cairo, Segoe UI, sans-serif';
         context.fillText(bar.label, center, bounds.height - 22);
       });
     };
@@ -114,23 +253,11 @@ function TotalInspectionsCanvas(props: { sampleCount: number; defectCount: numbe
     <canvas
       ref={canvasRef}
       role="img"
-      aria-label={`العينات المفحوصة ${formatNumber(props.sampleCount)}، العيوب المكتشفة ${formatNumber(props.defectCount)}، النسبة ${props.defectRate.toFixed(1)}٪`}
+      aria-label={`العينات المفحوصة ${formatNumber(props.sampleCount)}، العيوب المكتشفة ${formatNumber(props.defectCount)}، النسبة ${formatPercent(props.defectRate, 1)}`}
       style={{ width: '100%', height: '100%' }}
     />
   );
 }
-
-const formatNumber = (value: number) => value.toLocaleString('ar-EG');
-const escapeCsv = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
-const currentMonth = () => localDateIso().slice(0, 7);
-const monthRange = (month: string) => {
-  const [year, monthNumber] = month.split('-').map(Number);
-  const lastDay = new Date(year, monthNumber, 0).getDate();
-  return {
-    from: `${month}-${'01'}`,
-    to: `${month}-${String(lastDay).padStart(2, '0')}`,
-  };
-};
 
 export const QualityDashboard: React.FC = () => {
   const { can } = usePermission();
@@ -140,12 +267,15 @@ export const QualityDashboard: React.FC = () => {
   const [month, setMonth] = useState(monthDefault);
   const [from, setFrom] = useState(initialRange.from);
   const [to, setTo] = useState(initialRange.to);
-  const [lineId, setLineId] = useState('');
-  const [productId, setProductId] = useState('');
+  const [sector, setSector] = useState<QualitySector | 'all'>('all');
+  const [lineIds, setLineIds] = useState<string[]>([]);
+  const [productIds, setProductIds] = useState<string[]>([]);
   const [reasonId, setReasonId] = useState('');
   const [records, setRecords] = useState<QualityAnalyticsRecord[]>([]);
+  const [productionRows, setProductionRows] = useState<Awaited<ReturnType<typeof qualityProductionQuery.quantitiesForRange>> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [productionError, setProductionError] = useState('');
   const [productSort, setProductSort] = useState<ProductChartSort>('defects');
   const [reasonSearch, setReasonSearch] = useState('');
   const [reasonLimit, setReasonLimit] = useState<'15' | '20' | '30' | 'all'>('15');
@@ -155,23 +285,36 @@ export const QualityDashboard: React.FC = () => {
     if (!from || !to || to < from) {
       setError('اختر نطاقًا زمنيًا صحيحًا.');
       setRecords([]);
+      setProductionRows(null);
+      setProductionError('');
       setLoading(false);
       return;
     }
     let cancelled = false;
     setLoading(true);
     setError('');
+    setProductionRows(null);
+    setProductionError('');
+    const productionQuery = qualityProductionQuery.quantitiesForRange(from, to)
+      .then((rows) => ({ rows, error: '' }))
+      .catch((loadError: unknown) => ({
+        rows: null,
+        error: qualityUserMessage(loadError, 'تعذر تحميل بيانات الإنتاج'),
+      }));
     Promise.all([
       qualityPalletService.listByDateRange(from, to),
       qualitySampleService.listPullsRange(from, to),
       qualitySampleService.listHourlyRange(from, to),
-    ]).then(async ([pallets, pulls, hourly]) => {
+      productionQuery,
+    ]).then(async ([pallets, pulls, hourly, productionResult]) => {
       const [detailedPallets, detailedPulls, detailedHourly] = await Promise.all([
         qualityPalletService.withDefects(pallets.filter((row) => row.inspectionStatus === 'تم الفحص')),
         qualitySampleService.withPullDefects(pulls.filter((row) => row.status === 'completed')),
         qualitySampleService.withHourlyDefects(hourly),
       ]);
       if (cancelled) return;
+      setProductionRows(productionResult.rows);
+      setProductionError(productionResult.error);
       setRecords([
         ...detailedPallets.map((row): QualityAnalyticsRecord => ({
           id: row.id,
@@ -179,6 +322,7 @@ export const QualityDashboard: React.FC = () => {
           date: row.date,
           lineId: row.lineId,
           lineName: row.lineName,
+          sector: row.sector,
           productId: row.productId,
           productName: row.productName,
           productCode: row.productCode,
@@ -192,6 +336,7 @@ export const QualityDashboard: React.FC = () => {
           date: row.date,
           lineId: row.lineId,
           lineName: row.lineName,
+          sector: row.sector,
           productId: row.productId,
           productName: row.productName,
           sampleCount: totalLinePullSampleCount(row),
@@ -204,6 +349,7 @@ export const QualityDashboard: React.FC = () => {
           date: row.date,
           lineId: row.lineId,
           lineName: row.lineName,
+          sector: row.sector,
           productId: row.productId,
           productName: row.productName,
           sampleCount: row.sampleCount,
@@ -214,6 +360,7 @@ export const QualityDashboard: React.FC = () => {
     }).catch((loadError: unknown) => {
       if (cancelled) return;
       setRecords([]);
+      setProductionRows(null);
       setError(qualityUserMessage(loadError, 'تعذر تحميل بيانات لوحة الجودة'));
     }).finally(() => {
       if (!cancelled) setLoading(false);
@@ -221,33 +368,90 @@ export const QualityDashboard: React.FC = () => {
     return () => { cancelled = true; };
   }, [from, to]);
 
-  const analytics = useMemo(
-    () => buildQualityAnalytics(records, { lineId, productId, reasonId, productSort }),
-    [records, lineId, productId, reasonId, productSort],
+  const availableRecords = useMemo(
+    () => records.filter((record) => sector === 'all' || record.sector === sector),
+    [records, sector],
   );
+  const analytics = useMemo(
+    () => buildQualityAnalytics(records, { sector, lineIds, productIds, reasonId, productSort }),
+    [records, sector, lineIds, productIds, reasonId, productSort],
+  );
+  const productionTotal = useMemo(() => {
+    if (!productionRows) return null;
+    return productionRows.reduce((total, row) => {
+      const lineSector = masters.sectorOf('line', row.lineId);
+      const productSector = masters.sectorOf('product', row.productId);
+      const rowSector = productSector || lineSector;
+      if (sector !== 'all' && rowSector !== sector) return total;
+      if (lineIds.length > 0 && !lineIds.includes(row.lineId)) return total;
+      if (productIds.length > 0 && !productIds.includes(row.productId)) return total;
+      return total + (Number(row.quantityProduced) || 0);
+    }, 0);
+  }, [productionRows, masters.sectorOf, sector, lineIds, productIds]);
+  const sampleSharePercent = productionTotal != null && productionTotal > 0
+    ? analytics.sampleCount / productionTotal * 100
+    : null;
+  const lineOptions = useMemo(
+    () => [...new Map(availableRecords.map((record) => [
+      record.lineId,
+      { value: record.lineId, label: record.lineName },
+    ])).values()].sort((a, b) => a.label.localeCompare(b.label, 'ar')),
+    [availableRecords],
+  );
+  const productOptions = useMemo(
+    () => [...new Map(availableRecords.map((record) => [
+      record.productId,
+      { value: record.productId, label: record.productCode ? `${record.productName} (${record.productCode})` : record.productName },
+    ])).values()].sort((a, b) => a.label.localeCompare(b.label, 'ar')),
+    [availableRecords],
+  );
+  useEffect(() => {
+    setLineIds((selected) => selected.filter((id) => lineOptions.some((option) => option.value === id)));
+    setProductIds((selected) => selected.filter((id) => productOptions.some((option) => option.value === id)));
+  }, [lineOptions, productOptions]);
   const searchedReasons = analytics.reasons
     .filter((reason) => !reasonSearch.trim() || reason.name.toLocaleLowerCase().includes(reasonSearch.trim().toLocaleLowerCase()))
     .sort((a, b) => reasonOrder === 'desc' ? b.count - a.count : a.count - b.count);
   const limitedReasons = reasonLimit === 'all' ? searchedReasons : searchedReasons.slice(0, Number(reasonLimit));
-  const paretoReasons = analytics.reasons;
-  const heatLines = [...new Map(records
-    .filter((record) => (!lineId || record.lineId === lineId) && (!productId || record.productId === productId))
+  const reasonLabelCharacters = Math.max(4, Math.min(14, Math.floor(240 / Math.max(limitedReasons.length, 1))));
+  const maxReasonLabelLines = limitedReasons.reduce(
+    (max, reason) => Math.max(max, wrapAxisLabel(reason.name, reasonLabelCharacters).length),
+    0,
+  );
+  const reasonAxisHeight = Math.max(112, maxReasonLabelLines * 16 + 20);
+  const reasonChartHeight = Math.max(540, reasonAxisHeight + 390);
+  const filteredRecords = availableRecords.filter((record) =>
+    (!lineIds.length || lineIds.includes(record.lineId))
+    && (!productIds.length || productIds.includes(record.productId)),
+  );
+  const heatLines = [...new Map(filteredRecords
     .map((record) => [record.lineId || `name:${record.lineName}`, record.lineName])).entries()];
-  const heatProducts = [...new Map(records
-    .filter((record) => (!lineId || record.lineId === lineId) && (!productId || record.productId === productId))
+  const heatProducts = [...new Map(filteredRecords
     .map((record) => [
       record.productId || `name:${record.productCode || record.productName}`,
       record.productCode ? `${record.productName} (${record.productCode})` : record.productName,
     ])).entries()];
   const heatCellMap = new Map(analytics.heatmap.map((cell) => [`${cell.lineKey}|${cell.productKey}`, cell]));
+  const sortedLineProducts = [...analytics.lineProducts].sort((a, b) =>
+    (a.lineName || '').localeCompare(b.lineName || '', 'ar')
+    || (a.lineId || '').localeCompare(b.lineId || '')
+    || (a.productName || '').localeCompare(b.productName || '', 'ar'),
+  );
+  const lineSpanCounts = new Map<string, number>();
+  sortedLineProducts.forEach((row) => {
+    const key = row.lineId || row.lineName || row.key;
+    lineSpanCounts.set(key, (lineSpanCounts.get(key) || 0) + 1);
+  });
+  const renderedLineKeys = new Set<string>();
 
   const resetFilters = () => {
     const range = monthRange(currentMonth());
     setMonth(currentMonth());
     setFrom(range.from);
     setTo(range.to);
-    setLineId('');
-    setProductId('');
+    setSector('all');
+    setLineIds([]);
+    setProductIds([]);
     setReasonId('');
     setProductSort('defects');
     setReasonSearch('');
@@ -280,8 +484,16 @@ export const QualityDashboard: React.FC = () => {
         : undefined
     }>
       <section className="qms-card" style={{ marginBottom: 12 }}>
-        <div className="qms-row">
-          <label><span className="qms-label">الشهر</span><input className="qms-input" type="month" value={month} onChange={(event) => {
+        <div className="qms-dashboard-filters">
+          <DashboardSectorFilter
+            value={sector}
+            onChange={(value) => {
+              setSector(value);
+              setLineIds([]);
+              setProductIds([]);
+            }}
+          />
+          <label><span className="qms-label">الشهر</span><input className="qms-input" lang="en" type="month" value={month} onChange={(event) => {
             setMonth(event.target.value);
             if (event.target.value) {
               const range = monthRange(event.target.value);
@@ -289,27 +501,59 @@ export const QualityDashboard: React.FC = () => {
               setTo(range.to);
             }
           }} /></label>
-          <label><span className="qms-label">من تاريخ</span><input className="qms-input" type="date" value={from} onChange={(event) => { setMonth(''); setFrom(event.target.value); }} /></label>
-          <label><span className="qms-label">إلى تاريخ</span><input className="qms-input" type="date" value={to} onChange={(event) => { setMonth(''); setTo(event.target.value); }} /></label>
-          <MasterSelect label="خط الإنتاج" value={lineId} onChange={setLineId} placeholder="كل الخطوط" options={masters.lines.map((line) => ({ value: line.id || '', label: line.name }))} />
-          <MasterSelect label="المنتج" value={productId} onChange={setProductId} placeholder="كل المنتجات" options={masters.products.map((product) => ({ value: product.id || '', label: product.code ? `${product.name} (${product.code})` : product.name }))} />
-          <MasterSelect label="سبب العيب" value={reasonId} onChange={setReasonId} placeholder="كل الأسباب" options={masters.reasons.map((reason) => ({ value: reason.id, label: `${reason.labelAr} (${reason.code})` }))} />
-          <button type="button" className="qms-btn qms-btn-ghost" onClick={resetFilters}>إعادة ضبط الفلاتر</button>
+          <label><span className="qms-label">من تاريخ</span><input className="qms-input" lang="en" type="date" value={from} onChange={(event) => { setMonth(''); setFrom(event.target.value); }} /></label>
+          <label><span className="qms-label">إلى تاريخ</span><input className="qms-input" lang="en" type="date" value={to} onChange={(event) => { setMonth(''); setTo(event.target.value); }} /></label>
+          <MultiCheckboxFilter label="خطوط الإنتاج" options={lineOptions} selectedValues={lineIds} onChange={setLineIds} />
+          <MultiCheckboxFilter label="المنتجات" options={productOptions} selectedValues={productIds} onChange={setProductIds} />
+          <label><span className="qms-label">سبب العيب</span><select className="qms-input" value={reasonId} onChange={(event) => setReasonId(event.target.value)}>
+            <option value="">كل الأسباب</option>
+            {masters.reasons.map((reason) => <option key={reason.id} value={reason.id}>{reason.labelAr} ({reason.code})</option>)}
+          </select></label>
+          <button type="button" className="qms-btn qms-btn-ghost qms-dashboard-reset" onClick={resetFilters}><RotateCcw size={16} aria-hidden="true" />إعادة ضبط الفلاتر</button>
         </div>
       </section>
 
       {error ? <div className="qms-card qms-error" role="alert">{error}</div> : null}
+      {productionError ? <div className="qms-card qms-error" role="alert">{productionError}؛ لا يمكن حساب نسبة العينات حتى تتوفر بيانات الإنتاج.</div> : null}
       {loading ? <div className="qms-card" role="status">جاري تحميل بيانات التحليلات...</div> : null}
 
       <section className="qms-kpis qms-analytics-kpis">
-        <div className="qms-card qms-kpi"><span>إجمالي العينات المفحوصة</span><strong>{formatNumber(analytics.sampleCount)}</strong></div>
-        <div className="qms-card qms-kpi"><span>إجمالي العيوب</span><strong>{formatNumber(analytics.defectCount)}</strong></div>
-        <div className="qms-card qms-kpi"><span>النسبة العامة للعيوب</span><strong>{analytics.defectRate.toFixed(2)}٪</strong></div>
-        <div className="qms-card qms-kpi"><span>مرات ظهور أسباب العيوب</span><strong>{formatNumber(analytics.defectOccurrenceCount)}</strong></div>
-        <div className="qms-card qms-kpi"><span>أفضل خط (حد أدنى 30 عينة)</span><strong>{analytics.bestLine?.name || 'لا توجد بيانات كافية'}</strong></div>
-        <div className="qms-card qms-kpi"><span>أفضل منتج</span><strong>{analytics.bestProduct?.name || '—'}</strong></div>
-        <div className="qms-card qms-kpi"><span>أكثر عيب تكرارًا</span><strong>{analytics.reasons[0]?.name || '—'}</strong><small>{analytics.reasons[0] ? `${formatNumber(analytics.reasons[0].count)} (${(analytics.reasons[0].share * 100).toFixed(1)}٪)` : ''}</small></div>
-        <div className="qms-card qms-kpi"><span>أقل عيب تكرارًا</span><strong>{analytics.reasons[analytics.reasons.length - 1]?.name || '—'}</strong><small>{analytics.reasons[analytics.reasons.length - 1] ? formatNumber(analytics.reasons[analytics.reasons.length - 1].count) : ''}</small></div>
+        <AnalyticsMetric tone="indigo" Icon={ClipboardCheck} title="إجمالي العينات المفحوصة" value={formatNumber(analytics.sampleCount)} />
+        <AnalyticsMetric
+          tone="blue"
+          Icon={Factory}
+          title="إجمالي الإنتاج"
+          value={productionTotal === null ? '—' : formatNumber(productionTotal)}
+          detail={productionError || (productionTotal === 0 ? 'لا يوجد إنتاج مسجل ضمن الفلاتر' : undefined)}
+        />
+        <AnalyticsMetric
+          tone="amber"
+          Icon={Activity}
+          title="نسبة العينات من الإنتاج"
+          value={sampleSharePercent === null ? '—' : formatPercent(sampleSharePercent)}
+          detail={productionError || (sampleSharePercent === null && productionRows !== null
+            ? 'لا يوجد إنتاج مسجل لحساب النسبة'
+            : 'العينات المفحوصة ÷ إجمالي الإنتاج')}
+        />
+        <AnalyticsMetric tone="red" Icon={AlertTriangle} title="إجمالي العيوب" value={formatNumber(analytics.defectCount)} />
+        <AnalyticsMetric tone="amber" Icon={Activity} title="النسبة العامة للعيوب" value={formatPercent(analytics.defectRate)} />
+        <AnalyticsMetric tone="blue" Icon={Layers3} title="مرات ظهور أسباب العيوب" value={formatNumber(analytics.defectOccurrenceCount)} />
+        <AnalyticsMetric tone="green" Icon={Award} title="أفضل خط (حد أدنى 30 عينة)" value={analytics.bestLine?.name || 'لا توجد بيانات كافية'} />
+        <AnalyticsMetric tone="violet" Icon={Target} title="أفضل منتج" value={analytics.bestProduct?.name || '—'} />
+        <AnalyticsMetric
+          tone="red"
+          Icon={AlertTriangle}
+          title="أكثر عيب تكرارًا"
+          value={analytics.reasons[0]?.name || '—'}
+          detail={analytics.reasons[0] ? `${formatNumber(analytics.reasons[0].count)} (${formatPercent(analytics.reasons[0].share * 100, 1)})` : undefined}
+        />
+        <AnalyticsMetric
+          tone="green"
+          Icon={Target}
+          title="أقل عيب تكرارًا"
+          value={analytics.reasons[analytics.reasons.length - 1]?.name || '—'}
+          detail={analytics.reasons[analytics.reasons.length - 1] ? formatNumber(analytics.reasons[analytics.reasons.length - 1].count) : undefined}
+        />
       </section>
 
       <section className="qms-card qms-chart-card">
@@ -330,24 +574,35 @@ export const QualityDashboard: React.FC = () => {
             <option value="defects">الأعلى في العيوب</option><option value="rate">الأعلى في النسبة</option><option value="samples">الأكبر في العينات</option><option value="fewest-defects">الأقل في العيوب</option>
           </select></label>
         </div>
-        <div className="qms-chart">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={analytics.products} margin={{ top: 16, right: 16, left: 8, bottom: 56 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="name" interval="preserveStartEnd" angle={-25} textAnchor="end" height={64} />
-              <YAxis allowDecimals={false} />
-              <Tooltip />
-              <Legend />
-              <Bar dataKey="sampleCount" name="العينات" fill="#4f46e5" />
-              <Bar dataKey="defectCount" name="العيوب" fill="#dc2626" />
-            </BarChart>
-          </ResponsiveContainer>
+        <div className="qms-dashboard-chart-scroll">
+          {analytics.products.length ? (
+            <div className="qms-dashboard-chart-canvas" style={{ height: 540 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={analytics.products} layout="horizontal" margin={{ top: 34, right: 36, left: 8, bottom: 150 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="name" interval={0} angle={-45} textAnchor="end" height={150} tick={{ fontSize: 14, fontWeight: 700, fill: '#334155' }} />
+                  <YAxis type="number" allowDecimals={false} tickFormatter={formatNumber} tick={{ fontSize: 14, fontWeight: 700, fill: '#334155' }} />
+                  <Tooltip formatter={(value) => formatNumber(Number(value))} contentStyle={{ fontWeight: 700 }} labelStyle={{ fontWeight: 800 }} />
+                  <Legend wrapperStyle={{ fontSize: 14, fontWeight: 700 }} />
+                  <Bar dataKey="sampleCount" name="العينات" fill="#4f46e5" radius={[6, 6, 0, 0]}>
+                    <LabelList dataKey="sampleCount" position="top" formatter={(value) => formatNumber(Number(value))} fill="#3730a3" fontSize={13} fontWeight={700} />
+                  </Bar>
+                  <Bar dataKey="defectCount" name="العيوب" fill="#dc2626" radius={[6, 6, 0, 0]}>
+                    <LabelList dataKey="defectCount" position="top" formatter={(value) => formatNumber(Number(value))} fill="#991b1b" fontSize={13} fontWeight={700} />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : <p className="qms-dashboard-empty">لا توجد بيانات منتجات ضمن الفلاتر الحالية.</p>}
         </div>
       </section>
 
       <section className="qms-card qms-chart-card">
         <div className="qms-row qms-chart-heading">
-          <h2 className="qms-title">تكرار العيوب المسجلة</h2>
+          <div>
+            <h2 className="qms-title">تكرار العيوب المسجلة</h2>
+            <p className="qms-muted">اسم كل عيب وعدد مرات ظهوره واضحان على الرسم مباشرة.</p>
+          </div>
           <label><span className="qms-label">بحث عن عيب</span><input className="qms-input" value={reasonSearch} onChange={(event) => setReasonSearch(event.target.value)} /></label>
           <label><span className="qms-label">عدد الأسباب</span><select className="qms-input" value={reasonLimit} onChange={(event) => setReasonLimit(event.target.value as typeof reasonLimit)}>
             <option value="15">أعلى 15</option><option value="20">أعلى 20</option><option value="30">أعلى 30</option><option value="all">الكل</option>
@@ -356,83 +611,80 @@ export const QualityDashboard: React.FC = () => {
             <option value="desc">تنازلي</option><option value="asc">تصاعدي</option>
           </select></label>
         </div>
-        <div className="qms-chart">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={limitedReasons} margin={{ top: 28, right: 16, left: 8, bottom: 68 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="name" interval="preserveStartEnd" angle={-30} textAnchor="end" height={76} />
-              <YAxis allowDecimals={false} />
-              <Tooltip />
-              <Bar dataKey="count" name="مرات التكرار" fill="#dc2626" radius={[6, 6, 0, 0]}>
-                <LabelList dataKey="count" position="top" fill="#991b1b" fontSize={11} />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </section>
-
-      <section className="qms-card qms-chart-card">
-        <h2 className="qms-title">تحليل باريتو — مبدأ 80/20</h2>
-        <p className="qms-muted">أول {paretoTopCauseCount(paretoReasons)} سببًا يفسّر 80٪ من مرات ظهور العيوب ضمن النطاق.</p>
-        <div className="qms-chart">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={paretoReasons} margin={{ top: 16, right: 18, left: 8, bottom: 68 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="name" interval="preserveStartEnd" angle={-30} textAnchor="end" height={76} />
-              <YAxis yAxisId="count" allowDecimals={false} />
-              <YAxis yAxisId="share" orientation="right" domain={[0, 1]} tickFormatter={(value) => `${Math.round(Number(value) * 100)}٪`} />
-              <Tooltip formatter={(value, name) => name === 'النسبة التراكمية' ? `${(Number(value) * 100).toFixed(1)}٪` : formatNumber(Number(value))} />
-              <Legend />
-              <ReferenceLine yAxisId="share" y={0.8} stroke="#2563eb" strokeDasharray="4 4" />
-              <Bar yAxisId="count" dataKey="count" name="مرات التكرار" fill="#dc2626" />
-              <Line yAxisId="share" dataKey="cumulativeShare" name="النسبة التراكمية" stroke="#2563eb" strokeWidth={3} dot={{ r: 3 }} />
-            </ComposedChart>
-          </ResponsiveContainer>
+        <div className="qms-dashboard-chart-scroll">
+          {limitedReasons.length ? (
+            <div className="qms-dashboard-chart-canvas" style={{ height: reasonChartHeight }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={limitedReasons} layout="horizontal" margin={{ top: 34, right: 36, left: 8, bottom: reasonAxisHeight + 24 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="name" interval={0} height={reasonAxisHeight} tick={<WrappedAxisTick maxCharacters={reasonLabelCharacters} />} />
+                  <YAxis type="number" allowDecimals={false} tickFormatter={formatNumber} tick={{ fontSize: 14, fontWeight: 700, fill: '#334155' }} />
+                  <Bar dataKey="count" name="مرات التكرار" fill="#dc2626" radius={[6, 6, 0, 0]}>
+                    <LabelList dataKey="count" position="top" formatter={(value) => formatNumber(Number(value))} fill="#991b1b" fontSize={13} fontWeight={700} />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : <p className="qms-dashboard-empty">لا توجد أسباب عيوب مطابقة للبحث والفلاتر.</p>}
         </div>
       </section>
 
       <section className="qms-card qms-heatmap-card">
         <h2 className="qms-title">خريطة حرارة الخطوط والمنتجات</h2>
         <div className="qms-table-wrap">
-          <table className="qms-table qms-heatmap">
-            <thead><tr><th>خط الإنتاج</th>{heatProducts.map(([key, name]) => <th key={key}>{name}</th>)}</tr></thead>
-            <tbody>
-              {heatLines.map(([lineKey, name]) => (
-                <tr key={lineKey}>
-                  <th scope="row">{name}</th>
-                  {heatProducts.map(([productKey]) => {
-                    const cell = heatCellMap.get(`${lineKey}|${productKey}`);
-                    const backgroundColor = cell ? heatmapColor(cell.defectRate) : '#e2e8f0';
-                    const title = cell
-                      ? `${formatNumber(cell.sampleCount)} مفحوص، ${formatNumber(cell.defectCount)} عيب، ${cell.defectRate.toFixed(2)}٪`
-                      : 'لا توجد بيانات';
-                    return <td key={productKey} title={title} aria-label={`${name}، ${title}`} style={{ backgroundColor, color: cell && cell.defectRate >= 10 ? '#fff' : '#1e293b', textAlign: 'center', fontWeight: 700 }}>
-                      {cell ? `${cell.defectRate.toFixed(1)}٪` : '—'}
-                    </td>;
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {heatLines.length && heatProducts.length ? (
+            <table className="qms-table qms-heatmap">
+              <thead><tr><th>خط الإنتاج</th>{heatProducts.map(([key, name]) => <th key={key}>{name}</th>)}</tr></thead>
+              <tbody>
+                {heatLines.map(([lineKey, name]) => (
+                  <tr key={lineKey}>
+                    <th scope="row">{name}</th>
+                    {heatProducts.map(([productKey]) => {
+                      const cell = heatCellMap.get(`${lineKey}|${productKey}`);
+                      const backgroundColor = cell ? heatmapColor(cell.defectRate) : '#e2e8f0';
+                      const title = cell
+                        ? `${formatNumber(cell.sampleCount)} مفحوص، ${formatNumber(cell.defectCount)} عيب، ${formatPercent(cell.defectRate)}`
+                        : 'لا توجد بيانات';
+                      return <td key={productKey} title={title} aria-label={`${name}، ${title}`} style={{ backgroundColor, color: cell && cell.defectRate >= 10 ? '#fff' : '#1e293b', textAlign: 'center', fontWeight: 700 }}>
+                        {cell ? formatPercent(cell.defectRate, 1) : '—'}
+                      </td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <p className="qms-dashboard-empty">لا توجد بيانات كافية لعرض خريطة الحرارة.</p>}
         </div>
-        <p className="qms-muted">الأخضر: أقل من 1٪، الأصفر: 1–أقل من 5٪، البرتقالي: 5–أقل من 10٪، الأحمر الداكن: 10٪ فأكثر.</p>
+        <p className="qms-muted">الأخضر: أقل من 1%، الأصفر: 1–أقل من 5%، البرتقالي: 5–أقل من 10%، الأحمر الداكن: 10% فأكثر.</p>
       </section>
 
       <section className="qms-card qms-table-wrap">
-        <h2 className="qms-title">مقارنة الخطوط والمنتجات</h2>
+        <div className="qms-dashboard-comparison-heading">
+          <div>
+            <h2 className="qms-title">مقارنة الخطوط والمنتجات</h2>
+            <p className="qms-muted">يمكن تحديد أكثر من خط ومنتج من الفلاتر أعلاه، ويُعرض كل خط مرة واحدة لمجموعة منتجاته.</p>
+          </div>
+          <span className="qms-dashboard-row-count"><Layers3 size={16} aria-hidden="true" />{formatNumber(sortedLineProducts.length)} مجموعة</span>
+        </div>
         <table className="qms-table">
           <thead><tr><th>خط الإنتاج</th><th>اسم المنتج</th><th>الكود</th><th>مرات الفحص</th><th>إجمالي المفحوص</th><th>إجمالي العيوب</th><th>نسبة العيوب %</th></tr></thead>
           <tbody>
-            {analytics.lineProducts.map((row) => (
+            {sortedLineProducts.map((row) => {
+              const lineKey = row.lineId || row.lineName || row.key;
+              const showLine = !renderedLineKeys.has(lineKey);
+              renderedLineKeys.add(lineKey);
+              return (
               <tr key={row.key}>
-                <td>{row.lineName}</td><td>{row.productName}</td><td>{row.code || '—'}</td>
-                <td>{formatNumber(row.inspectionCount)}</td><td>{formatNumber(row.sampleCount)}</td><td>{formatNumber(row.defectCount)}</td><td>{row.defectRate.toFixed(2)}٪</td>
+                {showLine ? <th scope="rowgroup" rowSpan={lineSpanCounts.get(lineKey)} className="qms-dashboard-line-cell">{row.lineName}</th> : null}
+                <td>{row.productName}</td><td>{row.code || '—'}</td>
+                <td>{formatNumber(row.inspectionCount)}</td><td>{formatNumber(row.sampleCount)}</td><td>{formatNumber(row.defectCount)}</td><td>{formatPercent(row.defectRate)}</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
-          <tfoot><tr className="qms-total-row"><th>الإجمالي العام</th><td>—</td><td>—</td><td>{formatNumber(analytics.inspectionCount)}</td><td>{formatNumber(analytics.sampleCount)}</td><td>{formatNumber(analytics.defectCount)}</td><td>{analytics.defectRate.toFixed(2)}٪</td></tr></tfoot>
+          <tfoot><tr className="qms-total-row"><th>الإجمالي العام</th><td>—</td><td>—</td><td>{formatNumber(analytics.inspectionCount)}</td><td>{formatNumber(analytics.sampleCount)}</td><td>{formatNumber(analytics.defectCount)}</td><td>{formatPercent(analytics.defectRate)}</td></tr></tfoot>
         </table>
-        {!loading && analytics.inspectionCount === 0 ? <p className="qms-muted">لا توجد فحوصات مكتملة في هذا النطاق.</p> : null}
+        {!loading && analytics.inspectionCount === 0 ? <p className="qms-dashboard-empty">لا توجد فحوصات مكتملة في هذا النطاق.</p> : null}
       </section>
     </QmsPage>
   );

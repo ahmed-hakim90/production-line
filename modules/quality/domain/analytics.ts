@@ -1,4 +1,5 @@
 import type { QualityDefectLine } from '../model';
+import type { QualitySector } from './sector';
 
 export type QualityInspectionSource = 'line' | 'hourly' | 'pallet';
 export type ProductChartSort = 'defects' | 'rate' | 'samples' | 'fewest-defects';
@@ -9,6 +10,7 @@ export interface QualityAnalyticsRecord {
   date: string;
   lineId: string;
   lineName: string;
+  sector?: QualitySector;
   productId: string;
   productName: string;
   productCode?: string;
@@ -18,8 +20,9 @@ export interface QualityAnalyticsRecord {
 }
 
 export interface QualityAnalyticsFilters {
-  lineId?: string;
-  productId?: string;
+  sector?: QualitySector | 'all';
+  lineIds?: string[];
+  productIds?: string[];
   reasonId?: string;
   minimumSamplesForBestLine?: number;
   productSort?: ProductChartSort;
@@ -112,8 +115,9 @@ export function buildQualityAnalytics(
   filters: QualityAnalyticsFilters = {},
 ): QualityAnalyticsResult {
   const scoped = records.filter((record) =>
-    (!filters.lineId || record.lineId === filters.lineId)
-    && (!filters.productId || record.productId === filters.productId),
+    (!filters.sector || filters.sector === 'all' || record.sector === filters.sector)
+    && (!filters.lineIds?.length || filters.lineIds.includes(record.lineId))
+    && (!filters.productIds?.length || filters.productIds.includes(record.productId)),
   ).map((record) => {
     const matchingDefects = filters.reasonId
       ? record.defects.filter((defect) => defect.reasonId === filters.reasonId)
@@ -142,10 +146,11 @@ export function buildQualityAnalytics(
 
   const tableGroups = groupBy(
     scoped,
-    (record) => `${normalizedName(record.lineName)}|${record.productId || normalizedName(record.productCode || record.productName)}`,
+    (record) => `${record.lineId || normalizedName(record.lineName)}|${record.productId || normalizedName(record.productCode || record.productName)}`,
     (record) => `${record.lineName} — ${record.productName}`,
     (record) => ({
       lineName: record.lineName,
+      lineId: record.lineId,
       productName: record.productName,
       productId: record.productId,
       code: record.productCode,

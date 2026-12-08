@@ -5,6 +5,7 @@ import type { PrintTemplateSettings } from '@/types';
 import { resolvePrintAccentHex } from '@/utils/printTheme';
 import { resolvePrintDocumentConfig } from '@/utils/print/resolvePrintDocumentConfig';
 import type { QualityPallet, QualitySecondSortReport, QualitySecondSortReturn } from '../model';
+import { qualitySectorLabel, type QualitySector } from '../domain/sector';
 import {
   QUALITY_PRINT_EMPTY,
   SECOND_SORT_PAPER,
@@ -16,7 +17,6 @@ import {
   linePullPrintRows,
   palletDefectSummary,
   periodStatusPrintRows,
-  scrapPrintModel,
   type QualityReportTotals,
   type ScrapPrintRow,
 } from '../print/qualityPrintModel';
@@ -316,68 +316,46 @@ export const QualityLinePullPrint = forwardRef<HTMLDivElement, {
 });
 
 export const QualityScrapPrint = forwardRef<HTMLDivElement, {
-  date: string;
+  from: string;
+  to: string;
+  sector: QualitySector;
   rows: ScrapPrintRow[];
   printSettings?: PrintTemplateSettings;
-}>(function QualityScrapPrint({ date, rows, printSettings }, ref) {
-  const model = scrapPrintModel(rows);
-  const showCode = model.rows.some((row) => row.reasonCode);
+}>(function QualityScrapPrint({ from, to, sector, rows, printSettings }, ref) {
+  const showDate = from !== to;
   return (
     <QualityPrintFrame
       ref={ref}
       title="تقرير الهالك"
-      scope={formatQualityDate(date)}
+      scope={`${qualitySectorLabel(sector)} - ${formatQualityDate(from)}${from === to ? '' : ` إلى ${formatQualityDate(to)}`}`}
       printSettings={printSettings}
-      meta={[
-        { label: 'التاريخ', value: formatQualityDate(date) },
-        { label: 'إجمالي الهالك', value: formatQualityCount(model.total) },
-      ]}
+      meta={from === to ? [{ label: 'التاريخ', value: formatQualityDate(from) }] : []}
     >
-      <p>الكمية هنا كمية هالك فقط، وليست كمية إنتاج أو كمية فحص.</p>
-      {model.rows.length === 0 ? <EmptyPrint /> : (
+      {rows.length === 0 ? <EmptyPrint /> : (
         <FactoryPrintTable
           printSettings={printSettings}
           tableLayout="auto"
           columns={[
+            ...(showDate ? [{ key: 'date', header: 'التاريخ' }] : []),
             { key: 'line', header: 'الخط' },
             { key: 'product', header: 'المنتج' },
-            ...(showCode ? [{ key: 'code', header: 'الكود' }] : []),
             { key: 'reason', header: 'سبب الهالك' },
+            { key: 'responsible', header: 'مسبب الهالك' },
             { key: 'quantity', header: 'الكمية' },
-            { key: 'slot', header: 'الفترة' },
           ]}
-          rows={model.rows.map((row) => ({
+          rows={rows.map((row) => ({
             key: row.id,
             cells: {
+              date: formatQualityDate(row.reportDate),
               line: row.lineName,
               product: row.productName,
-              code: row.reasonCode || '—',
               reason: row.reasonLabel,
+              responsible: row.responsibleName || '—',
               quantity: formatQualityCount(row.quantity),
-              slot: row.slotName || '—',
             },
           }))}
         />
       )}
-      {model.shares.length > 0 ? (
-        <FactoryPrintTable
-          printSettings={printSettings}
-          tableLayout="auto"
-          columns={[
-            { key: 'reason', header: 'سبب الهالك' },
-            { key: 'quantity', header: 'الكمية' },
-            { key: 'share', header: 'النسبة' },
-          ]}
-          rows={model.shares.map((share) => ({
-            key: share.reasonLabel,
-            cells: {
-              reason: share.reasonLabel,
-              quantity: formatQualityCount(share.quantity),
-              share: formatQualityShare(share.share),
-            },
-          }))}
-        />
-      ) : null}
     </QualityPrintFrame>
   );
 });

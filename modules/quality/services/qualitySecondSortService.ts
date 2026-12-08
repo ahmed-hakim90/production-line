@@ -42,7 +42,12 @@ export const qualityScrapService = {
     } else if (!input.reasonId || !input.reasonLabel.trim()) {
       throw new Error('الخط والمنتج وسبب الهالك مطلوبة.');
     }
-    if (!Number.isInteger(quantity) || quantity < 0) throw new Error('كمية الهالك غير صالحة.');
+    if (!Number.isInteger(quantity) || quantity < (input.reportType === 'manual' ? 1 : 0)) throw new Error('كمية الهالك غير صالحة.');
+    if (input.reportType === 'manual' && input.reasonLabel.trim().length > 120) throw new Error('سبب الهالك أطول من المسموح.');
+    const responsibleName = (input.responsibleName || '').trim();
+    if (input.reportType === 'manual' && !responsibleName) throw new Error('مسبب الهالك مطلوب.');
+    if (responsibleName.length > 150) throw new Error('مسبب الهالك أطول من المسموح.');
+    if (!input.sector) throw new Error('اختر قسم الجودة.');
     const productionSupervisorName = input.productionSupervisorName.trim();
     const qualitySupervisorName = input.qualitySupervisorName.trim();
     const recommendation = input.recommendation.trim();
@@ -60,7 +65,8 @@ export const qualityScrapService = {
       sector: input.sector,
       quantity,
       reasonId: input.reportType === 'hourly' ? null : (input.reasonId || null),
-      reasonLabel: input.reportType === 'hourly' ? 'جدول ساعي' : input.reasonLabel,
+      reasonLabel: input.reportType === 'hourly' ? 'جدول ساعي' : input.reasonLabel.trim(),
+      responsibleName: responsibleName || null,
       periods: input.reportType === 'hourly' ? periods : [],
       slotKey: input.slotKey || null,
       slotName: input.slotName || null,

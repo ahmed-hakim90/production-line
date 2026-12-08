@@ -49,6 +49,7 @@ const AppLayoutInner: React.FC<AppLayoutProps> = ({
   const { collapsed, toggleCollapse } = useSidebar();
   const { can, canViewActivityLog } = usePermission();
   const location = useLocation();
+  const isQualityDashboard = stripTenantSegmentFromPathname(location.pathname) === '/quality/dashboard';
   const { contentRefreshing, contentKey } = useAppContentRefresh();
   const themeSettings = useAppStore((s) => s.systemSettings?.theme ?? DEFAULT_THEME);
   const roles = useAppStore((s) => s.roles);
@@ -135,7 +136,7 @@ const AppLayoutInner: React.FC<AppLayoutProps> = ({
                 repairContentTheme && 'erp-repair-theme',
               )}
               style={{
-                maxWidth: `min(100%, ${contentMaxWidth})`,
+                maxWidth: isQualityDashboard ? '100%' : `min(100%, ${contentMaxWidth})`,
                 paddingTop: 'var(--layout-main-padding-y, 1rem)',
                 paddingBottom: 'var(--layout-main-padding-y, 1rem)',
               }}

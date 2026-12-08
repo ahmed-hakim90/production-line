@@ -14,6 +14,7 @@ const records: QualityAnalyticsRecord[] = [
     date: '2026-11-01',
     lineId: 'old-line',
     lineName: 'خط 1',
+    sector: 'home',
     productId: 'product-a',
     productName: 'خلاط',
     productCode: '7077A',
@@ -29,6 +30,7 @@ const records: QualityAnalyticsRecord[] = [
     date: '2026-11-02',
     lineId: 'new-line',
     lineName: 'خط-1',
+    sector: 'home',
     productId: 'product-a',
     productName: 'خلاط',
     productCode: '7077A',
@@ -44,6 +46,7 @@ const records: QualityAnalyticsRecord[] = [
     date: '2026-11-03',
     lineId: 'line-2',
     lineName: 'خط 2',
+    sector: 'seria',
     productId: 'product-b',
     productName: 'كبة',
     sampleCount: 20,
@@ -60,13 +63,15 @@ assert.equal(result.sampleCount, 35);
 assert.equal(result.defectCount, 5);
 assert.equal(result.defectRate, (5 / 35) * 100);
 assert.equal(result.defectOccurrenceCount, 5);
-assert.equal(result.lineProducts.length, 2);
-assert.equal(result.lineProducts.find((row) => row.productId === 'product-a')?.inspectionCount, 2);
-assert.equal(result.lineProducts.find((row) => row.productId === 'product-a')?.sampleCount, 15);
+assert.equal(result.lineProducts.length, 3);
+assert.equal(result.lineProducts.filter((row) => row.productId === 'product-a').reduce((sum, row) => sum + row.inspectionCount, 0), 2);
+assert.equal(result.lineProducts.filter((row) => row.productId === 'product-a').reduce((sum, row) => sum + row.sampleCount, 0), 15);
 assert.equal(result.reasons[0].reasonId, 'loose-screw');
 assert.equal(paretoTopCauseCount(result.reasons), 1);
 assert.equal(buildQualityAnalytics(records, { reasonId: 'appearance' }).defectCount, 1);
-assert.equal(buildQualityAnalytics(records, { lineId: 'line-2' }).sampleCount, 20);
+assert.equal(buildQualityAnalytics(records, { lineIds: ['line-2'] }).sampleCount, 20);
+assert.equal(buildQualityAnalytics(records, { lineIds: ['old-line', 'line-2'] }).sampleCount, 25);
+assert.equal(buildQualityAnalytics(records, { sector: 'home' }).sampleCount, 15);
 assert.equal(heatmapColor(0), '#16a34a');
 assert.equal(heatmapColor(2), '#facc15');
 assert.equal(heatmapColor(6), '#f97316');

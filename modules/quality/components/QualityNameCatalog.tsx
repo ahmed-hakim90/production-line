@@ -16,6 +16,7 @@ export function QualityNameCatalog({
   onRemove,
   onSetActive,
   onRemoveMany,
+  showTitle = true,
   className,
 }: {
   title: string;
@@ -29,6 +30,7 @@ export function QualityNameCatalog({
   onRemove: (id: string) => Promise<void>;
   onSetActive?: (id: string, isActive: boolean) => Promise<void>;
   onRemoveMany?: (ids: string[]) => Promise<void>;
+  showTitle?: boolean;
   className?: string;
 }) {
   const [draft, setDraft] = useState('');
@@ -50,7 +52,7 @@ export function QualityNameCatalog({
 
   return (
     <section className={['qms-card qms-name-catalog', className].filter(Boolean).join(' ')}>
-      <h2 className="qms-name-catalog-title">{title}</h2>
+      {showTitle ? <h2 className="qms-name-catalog-title">{title}</h2> : null}
       <div className="qms-row qms-name-catalog-form">
         <input className="qms-input" maxLength={maxLength} value={draft} placeholder={placeholder} onChange={(event) => setDraft(event.target.value)} disabled={!canManage} />
         <button
