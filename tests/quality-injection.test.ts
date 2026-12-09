@@ -155,9 +155,11 @@ const indexes = JSON.parse(readFileSync(new URL('../firestore.indexes.json', imp
   indexes: Array<{ collectionGroup: string; fields: Array<{ fieldPath: string; order?: string }> }>;
 };
 assert.match(routes, /path: '\/quality\/injection', permission: 'quality\.incoming\.view', component: QualityInjection/);
-assert.match(menu, /quality-injection[\s\S]{0,150}متابعة جودة قسم الحقن/);
+assert.match(menu, /quality-injection[\s\S]{0,150}وارد قسم الحقن/);
 const injectionPage = readFileSync(new URL('../modules/quality/pages/QualityInjection.tsx', import.meta.url), 'utf8');
+assert.match(injectionPage, /title="وارد قسم الحقن"/);
 assert.match(injectionPage, /إدارة أرقام الماكينات/);
+assert.match(injectionPage, /مرجع AQL — المستوى العام الثاني/);
 assert.match(injectionPage, /إدارة أصناف الحقن/);
 assert.match(injectionPage, /— اختر الصنف —/);
 assert.match(injectionPage, /removeManyMachines/);

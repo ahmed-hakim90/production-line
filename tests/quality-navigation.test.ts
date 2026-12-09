@@ -16,6 +16,7 @@ test('quality navigation is grouped into the three requested sections', () => {
 
   const sections = [...new Set(qualityMenu.children.map((item) => item.sectionLabel))];
   assert.deepEqual(sections, ['جودة الخطوط', 'جودة الهالك', 'جودة الوارد']);
+  assert.equal(qualityMenu.children.find((item) => item.key === 'quality-injection')?.label, 'وارد قسم الحقن');
 
   for (const path of retiredPaths) {
     assert.equal(qualityMenu.children.some((item) => item.path === path), false);

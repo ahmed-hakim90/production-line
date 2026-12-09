@@ -6,6 +6,7 @@ import { QmsPage } from '@/modules/quality/qms/QmsChrome';
 import { qualityInjectionService } from '@/modules/quality/services/qualityIncomingService';
 import { qualityInjectionItemService } from '@/modules/quality/services/qualityCatalogService';
 import { QualityNameCatalog } from '@/modules/quality/components/QualityNameCatalog';
+import { AQL_LEVEL_II_LABEL, type AqlPlanRange } from '@/modules/quality/domain/aql';
 import type { QualityInjectionMachine, QualityNamedReason } from '@/modules/quality/model';
 import { injectionService, injectionUserMessage } from '../services/injectionService';
 import type { InjectionShiftOption } from '../model';
@@ -16,6 +17,7 @@ export const InjectionSettings: React.FC = () => {
   const [machines, setMachines] = useState<QualityInjectionMachine[]>([]);
   const [items, setItems] = useState<QualityNamedReason[]>([]);
   const [shifts, setShifts] = useState<InjectionShiftOption[]>([]);
+  const [aqlPlans, setAqlPlans] = useState<AqlPlanRange[]>([]);
   const [machineDraft, setMachineDraft] = useState('');
   const [editingMachine, setEditingMachine] = useState('');
   const [editingMachineName, setEditingMachineName] = useState('');
@@ -25,19 +27,31 @@ export const InjectionSettings: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [editingAqlPlanId, setEditingAqlPlanId] = useState('');
+  const [aqlPlanDraft, setAqlPlanDraft] = useState<AqlPlanRange>({
+    batchMin: 2,
+    batchMax: 8,
+    sampleSize: 2,
+    acceptLimit: 0,
+    rejectLimit: 1,
+    aqlLevel: AQL_LEVEL_II_LABEL,
+    isActive: true,
+  });
 
   const load = async () => {
     setLoading(true);
     setPageError('');
     try {
-      const [nextMachines, nextItems, nextShifts] = await Promise.all([
+      const [nextMachines, nextItems, nextShifts, nextAqlPlans] = await Promise.all([
         qualityInjectionService.listMachines(true),
         qualityInjectionService.listItems(),
         injectionService.listShifts(),
+        injectionService.listAqlPlans(),
       ]);
       setMachines(nextMachines);
       setItems(nextItems);
       setShifts(nextShifts);
+      setAqlPlans(nextAqlPlans);
     } catch (error) {
       const message = injectionUserMessage(error, 'تعذر تحميل إعدادات الحقن.');
       setPageError(message);
@@ -133,6 +147,50 @@ export const InjectionSettings: React.FC = () => {
     }
   };
 
+  const startNewAqlPlan = () => {
+    const batchMin = Math.max(1, ...aqlPlans.map((plan) => plan.batchMax + 1));
+    setEditingAqlPlanId('');
+    setAqlPlanDraft({
+      batchMin,
+      batchMax: batchMin,
+      sampleSize: 1,
+      acceptLimit: 0,
+      rejectLimit: 1,
+      aqlLevel: AQL_LEVEL_II_LABEL,
+      isActive: true,
+    });
+  };
+
+  const saveAqlPlan = async () => {
+    setSaving(true);
+    try {
+      await injectionService.saveAqlPlan({
+        ...aqlPlanDraft,
+        id: editingAqlPlanId || undefined,
+      });
+      setEditingAqlPlanId('');
+      await load();
+      toast.success('تم حفظ نطاق AQL للحقن.');
+    } catch (error) {
+      toast.error(injectionUserMessage(error, 'تعذر حفظ نطاق AQL.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setAqlPlanActive = async (plan: AqlPlanRange) => {
+    setSaving(true);
+    try {
+      await injectionService.saveAqlPlan({ ...plan, isActive: plan.isActive === false });
+      await load();
+      toast.success(plan.isActive === false ? 'تم تفعيل نطاق AQL.' : 'تم إيقاف نطاق AQL.');
+    } catch (error) {
+      toast.error(injectionUserMessage(error, 'تعذر تحديث نطاق AQL.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <QmsPage title="إعدادات الحقن" subtitle="إدارة الماكينات والأصناف والورديات المشتركة مع متابعة جودة قسم الحقن.">
       {pageError ? (
@@ -220,6 +278,69 @@ export const InjectionSettings: React.FC = () => {
           </div>
         ))}
         {shifts.length === 0 ? <p className="qms-muted">لا توجد ورديات.</p> : null}
+      </section>
+
+      <section className="qms-card" style={{ marginBottom: 12 }}>
+        <div className="qms-row" style={{ justifyContent: 'space-between' }}>
+          <h2 className="qms-name-catalog-title">جدول AQL — المستوى العام الثاني</h2>
+          {canManage ? (
+            <button type="button" className="qms-btn qms-btn-primary" disabled={saving} onClick={startNewAqlPlan}>
+              <Plus size={16} aria-hidden="true" />إضافة نطاق
+            </button>
+          ) : null}
+        </div>
+        <p className="qms-muted">حد القبول والرفض هنا هو عدد العيوب المسموح بها داخل العينة، وليس كمية الإنتاج المقبول أو المرفوض.</p>
+        <div className="qms-table-wrap">
+          <table className="qms-table">
+            <thead>
+              <tr><th>كمية الدفعة من</th><th>إلى</th><th>حجم العينة</th><th>القبول (Ac)</th><th>الرفض (Re)</th><th>المستوى</th><th>ملاحظات</th><th>الحالة</th><th></th></tr>
+            </thead>
+            <tbody>
+              {aqlPlans.map((plan) => (
+                <tr key={plan.id}>
+                  <td>{plan.batchMin}</td>
+                  <td>{plan.batchMax}</td>
+                  <td>{plan.sampleSize}</td>
+                  <td>{plan.acceptLimit}</td>
+                  <td>{plan.rejectLimit}</td>
+                  <td>{plan.aqlLevel}</td>
+                  <td>{plan.notes || '—'}</td>
+                  <td>{plan.isActive === false ? 'موقوف' : 'نشط'}</td>
+                  <td>
+                    {canManage ? (
+                      <div className="qms-row">
+                        <button type="button" className="qms-btn qms-btn-ghost" disabled={saving} onClick={() => {
+                          setEditingAqlPlanId(plan.id || '');
+                          setAqlPlanDraft({ ...plan });
+                        }}><Pencil size={16} aria-hidden="true" />تعديل</button>
+                        <button
+                          type="button"
+                          className="qms-btn qms-btn-ghost"
+                          disabled={saving || (plan.isActive !== false && aqlPlans.filter((row) => row.isActive !== false).length <= 1)}
+                          onClick={() => void setAqlPlanActive(plan)}
+                        >
+                          <Power size={16} aria-hidden="true" />{plan.isActive === false ? 'تفعيل' : 'إيقاف'}
+                        </button>
+                      </div>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {canManage ? (
+          <div className="qms-row" style={{ marginTop: 12 }}>
+            <label><span className="qms-label">كمية الدفعة من</span><input className="qms-input" type="number" min={1} step={1} value={aqlPlanDraft.batchMin} onChange={(event) => setAqlPlanDraft({ ...aqlPlanDraft, batchMin: Number(event.target.value) })} /></label>
+            <label><span className="qms-label">كمية الدفعة إلى</span><input className="qms-input" type="number" min={1} step={1} value={aqlPlanDraft.batchMax} onChange={(event) => setAqlPlanDraft({ ...aqlPlanDraft, batchMax: Number(event.target.value) })} /></label>
+            <label><span className="qms-label">حجم العينة</span><input className="qms-input" type="number" min={1} step={1} value={aqlPlanDraft.sampleSize} onChange={(event) => setAqlPlanDraft({ ...aqlPlanDraft, sampleSize: Number(event.target.value) })} /></label>
+            <label><span className="qms-label">حد القبول (Ac)</span><input className="qms-input" type="number" min={0} step={1} value={aqlPlanDraft.acceptLimit} onChange={(event) => setAqlPlanDraft({ ...aqlPlanDraft, acceptLimit: Number(event.target.value) })} /></label>
+            <label><span className="qms-label">حد الرفض (Re)</span><input className="qms-input" type="number" min={1} step={1} value={aqlPlanDraft.rejectLimit} onChange={(event) => setAqlPlanDraft({ ...aqlPlanDraft, rejectLimit: Number(event.target.value) })} /></label>
+            <label><span className="qms-label">ملاحظات</span><input className="qms-input" maxLength={200} value={aqlPlanDraft.notes || ''} onChange={(event) => setAqlPlanDraft({ ...aqlPlanDraft, notes: event.target.value })} /></label>
+            <button type="button" className="qms-btn qms-btn-primary" disabled={saving} onClick={() => void saveAqlPlan()}>{editingAqlPlanId ? 'حفظ تعديل النطاق' : 'حفظ النطاق'}</button>
+            {editingAqlPlanId ? <button type="button" className="qms-btn qms-btn-ghost" disabled={saving} onClick={startNewAqlPlan}>إلغاء التعديل</button> : null}
+          </div>
+        ) : null}
       </section>
 
       <QualityNameCatalog

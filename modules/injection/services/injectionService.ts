@@ -17,6 +17,8 @@ import { requireTenantIdOrThrow, assertSameTenant } from '@/core/auth/tenantCont
 import { checkPermission, type Permission } from '@/utils/permissions';
 import { useAppStore } from '@/store/useAppStore';
 import { normalizeInjectionProductionInput, normalizeInjectionShiftName, normalizeInjectionShifts, validateInjectionShifts, DEFAULT_INJECTION_SHIFTS } from '../domain/injection';
+import { assertInjectionAqlPlans, normalizeInjectionAqlPlans } from '../domain/aql';
+import { assertAqlPlanRange, type AqlPlanRange } from '@/modules/quality/domain/aql';
 import type { InjectionProductionInput, InjectionProductionRecord, InjectionShiftOption } from '../model';
 
 const SETTINGS_COLLECTION = 'injection_settings';
@@ -101,6 +103,50 @@ async function updateShiftSettings(
   await activityLogService.logCurrentUser('INJECTION_SETTINGS', auditDescription, { shifts: true });
 }
 
+async function updateInjectionAqlPlan(input: AqlPlanRange): Promise<void> {
+  assertAnyPermission(['injection.settings.manage']);
+  assertAqlPlanRange(input);
+  const notes = (input.notes || '').trim();
+  if (notes.length > 200) throw new Error('ملاحظات النطاق أطول من المسموح.');
+  const database = requireDb();
+  const companyId = tenantId();
+  const currentActor = actor();
+  const reference = settingsRef(companyId);
+  await runTransaction(database, async (transaction) => {
+    const snapshot = await transaction.get(reference);
+    const settings = snapshot.exists() ? snapshot.data() : {};
+    if (snapshot.exists()) assertSameTenant(settings.tenantId, 'لا يمكن تعديل إعدادات حقن لشركة أخرى.');
+    const shifts = normalizeInjectionShifts(settings.shifts);
+    const plans = normalizeInjectionAqlPlans(settings.injectionAqlPlans);
+    const plan: AqlPlanRange = {
+      ...input,
+      id: input.id || crypto.randomUUID(),
+      aqlLevel: input.aqlLevel.trim() || 'المستوى العام الثاني (Level II)',
+      notes,
+      isActive: input.isActive !== false,
+    };
+    const existingIndex = plans.findIndex((row) => row.id === plan.id);
+    const nextPlans = existingIndex < 0
+      ? [...plans, plan]
+      : plans.map((row, index) => index === existingIndex ? plan : row);
+    assertInjectionAqlPlans(nextPlans);
+    transaction.set(reference, {
+      tenantId: companyId,
+      shifts,
+      activeShiftNames: shifts.filter((shift) => shift.isActive).map((shift) => shift.name),
+      injectionAqlPlans: nextPlans,
+      ...(snapshot.exists() ? {} : { createdAt: serverTimestamp(), createdByUid: currentActor.uid }),
+      updatedAt: serverTimestamp(),
+      updatedByUid: currentActor.uid,
+      updatedByName: currentActor.name,
+    }, { merge: true });
+  });
+  await activityLogService.logCurrentUser('INJECTION_SETTINGS', 'تحديث جدول AQL للحقن', {
+    batchMin: input.batchMin,
+    batchMax: input.batchMax,
+  });
+}
+
 async function readCatalogSelection(
   collectionName: string,
   id: string,
@@ -116,6 +162,24 @@ async function readCatalogSelection(
 }
 
 export const injectionService = {
+  async listAqlPlans(): Promise<AqlPlanRange[]> {
+    assertAnyPermission([
+      'injection.view',
+      'injection.settings.manage',
+      'quality.incoming.view',
+      'quality.incoming.manage',
+    ]);
+    const reference = settingsRef(tenantId());
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) return normalizeInjectionAqlPlans(undefined);
+    assertSameTenant(snapshot.data().tenantId, 'لا يمكن الوصول لإعدادات حقن لشركة أخرى.');
+    return normalizeInjectionAqlPlans(snapshot.data().injectionAqlPlans);
+  },
+
+  async saveAqlPlan(input: AqlPlanRange): Promise<void> {
+    await updateInjectionAqlPlan(input);
+  },
+
   async listShifts(): Promise<InjectionShiftOption[]> {
     assertAnyPermission([
       'injection.view',

@@ -16,6 +16,7 @@ import { QualityNameCatalog } from '../components/QualityNameCatalog';
 import { filterInjectionRecordsByCriteria, type InjectionQuantityFilter, type InjectionShiftFilter } from '../domain/injectionRange';
 import { injectionService } from '@/modules/injection/services/injectionService';
 import type { InjectionShiftOption } from '@/modules/injection/model';
+import { lookupAqlPlan, type AqlPlanRange } from '../domain/aql';
 
 const emptyRecord = {
   machineNumber: '',
@@ -45,6 +46,7 @@ export const QualityInjection: React.FC = () => {
   const [machines, setMachines] = useState<QualityInjectionMachine[]>([]);
   const [items, setItems] = useState<QualityNamedReason[]>([]);
   const [shifts, setShifts] = useState<InjectionShiftOption[]>([]);
+  const [aqlPlans, setAqlPlans] = useState<AqlPlanRange[]>([]);
   const [selectedMachineIds, setSelectedMachineIds] = useState<string[]>([]);
   const [editingMachineId, setEditingMachineId] = useState('');
   const [editingMachineName, setEditingMachineName] = useState('');
@@ -78,6 +80,7 @@ export const QualityInjection: React.FC = () => {
   const itemValid = activeItems.some((item) => item.name === form.itemName) || selectedInactiveItem;
   const shiftValid = activeShifts.includes(form.shift) || (editingLegacyShift && form.shift === editingRow?.shift);
   const filterShifts = [...new Set([...shifts.map((shift) => shift.name), ...rows.map((row) => row.shift.trim())])];
+  const suggestedAqlPlan = form.totalQuantity > 0 ? lookupAqlPlan(form.totalQuantity, aqlPlans) : null;
 
   const updateAppliedRange = (range: { from: string; to: string } | null) => {
     setAppliedRange(range);
@@ -127,14 +130,16 @@ export const QualityInjection: React.FC = () => {
     setOptionsError('');
     try {
       if (canManage) await qualityInjectionService.ensureDefaultItems();
-      const [nextMachines, nextItems, nextShifts] = await Promise.all([
+      const [nextMachines, nextItems, nextShifts, nextAqlPlans] = await Promise.all([
         qualityInjectionService.listMachines(true),
         qualityInjectionService.listItems(),
         injectionService.listShifts(),
+        injectionService.listAqlPlans(),
       ]);
       setMachines(nextMachines);
       setItems(nextItems);
       setShifts(nextShifts);
+      setAqlPlans(nextAqlPlans);
       setOptionsReady(true);
     } catch (error) {
       setOptionsError(qualityUserMessage(error, 'تعذر تحميل قوائم الماكينات والورديات.'));
@@ -323,8 +328,8 @@ export const QualityInjection: React.FC = () => {
 
   return (
     <QmsPage
-      title="متابعة جودة قسم الحقن"
-      subtitle="سجّل كمية كل ماكينة وصنف حسب التاريخ والوردية، مع توزيع الإجمالي على المقبول والمرفوض."
+      title="وارد قسم الحقن"
+      subtitle="سجّل وارد كل ماكينة وصنف حسب التاريخ والوردية، مع توزيع الإجمالي على المقبول والمرفوض."
     >
       <div className="qms-card" style={{ marginBottom: 12 }}>
         <div className="qms-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
@@ -651,6 +656,13 @@ export const QualityInjection: React.FC = () => {
             <input className="qms-input" maxLength={1000} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
           </label>
         </div>
+        {suggestedAqlPlan ? (
+          <div className="qms-muted" role="status" style={{ marginTop: 10 }}>
+            <strong>مرجع AQL — المستوى العام الثاني:</strong>{' '}
+            عينة {suggestedAqlPlan.sampleSize} قطعة، قبول حتى {suggestedAqlPlan.acceptLimit} عيب، ورفض من {suggestedAqlPlan.rejectLimit} عيب.
+            حقلا المقبول والمرفوض أدناه يظلان كميات إنتاج فعلية.
+          </div>
+        ) : null}
         {optionsError ? <p className="qms-error" role="alert">{optionsError}</p> : null}
         {!optionsLoading && optionsReady && activeMachines.length === 0 ? <p className="qms-muted">أضف أرقام الماكينات من قسم «إدارة أرقام الماكينات» أولاً.</p> : null}
         {quantityMismatch ? (

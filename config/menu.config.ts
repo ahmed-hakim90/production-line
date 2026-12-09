@@ -647,7 +647,7 @@ export const MENU_CONFIG: MenuGroup[] = [
       { key: 'quality-second-sort-returns', label: 'إرجاع الفرز الثاني', icon: 'swap_horiz', path: '/quality/second-sort-returns', permission: 'quality.secondSort.view', sectionLabel: 'جودة الهالك' },
       { key: 'quality-cartons', label: 'وارد الكراتين', icon: 'inventory', path: '/quality/incoming/cartons', permission: 'quality.incoming.view', sectionLabel: 'جودة الوارد' },
       { key: 'quality-plastic', label: 'وارد البلاستيك', icon: 'category', path: '/quality/incoming/plastic', permission: 'quality.incoming.view', sectionLabel: 'جودة الوارد' },
-      { key: 'quality-injection', label: 'متابعة جودة قسم الحقن', icon: 'precision_manufacturing', path: '/quality/injection', permission: 'quality.incoming.view', sectionLabel: 'جودة الوارد' },
+      { key: 'quality-injection', label: 'وارد قسم الحقن', icon: 'precision_manufacturing', path: '/quality/injection', permission: 'quality.incoming.view', sectionLabel: 'جودة الوارد' },
     ],
   },
   {
