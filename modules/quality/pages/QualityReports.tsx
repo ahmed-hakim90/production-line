@@ -3,10 +3,24 @@ import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
+import { ArrowRight, FileText, LayoutGrid, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useAppStore } from '@/store/useAppStore';
 import { usePrintEngine } from '@/utils/printManager';
 import { usePermission } from '@/utils/permissions';
-import { QualityPalletInspectionPrint, QualityPalletReportPrint } from '../components/QualityPrintDocuments';
+import {
+  QualityAcceptanceBypassPrint,
+  type QualityAcceptanceBypassReportDraft,
+  QualityPalletInspectionPrint,
+  QualityPalletReportPrint,
+} from '../components/QualityPrintDocuments';
 import { csvCell } from '../domain/qualityAnalytics';
 import {
   QUALITY_REPORT_COLUMNS,
@@ -18,6 +32,7 @@ import { localDateIso } from '../domain/time';
 import type { QualityPallet } from '../model';
 import {
   filterQualityPallets,
+  formatQualityDate,
   formatQualityRange,
   qualityRecordPrintAllowed,
   qualityReportTotals,
@@ -27,6 +42,7 @@ import { activeTenantId, qualityUserMessage } from '../services/qualityGateway';
 import { qualityPalletService } from '../services/qualityPalletService';
 import { qualityProductionQuery } from '../services/qualityProductionQuery';
 import { qualityScrapService } from '../services/qualitySecondSortService';
+import { qualityAcceptanceBypassService } from '../services/qualityAcceptanceBypassService';
 import { MasterSelect, QmsPage, useQualityMasters } from '../qms/QmsChrome';
 
 const rangeDays = (from: string, to: string): number => {
@@ -34,6 +50,81 @@ const rangeDays = (from: string, to: string): number => {
   const end = new Date(`${to}T00:00:00`);
   return Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
 };
+
+function BypassReportForm({
+  value,
+  onChange,
+  productOptions,
+  lineOptions,
+}: {
+  value: QualityAcceptanceBypassReportDraft;
+  onChange: (value: QualityAcceptanceBypassReportDraft) => void;
+  productOptions: Array<{ value: string; label: string }>;
+  lineOptions: Array<{ value: string; label: string }>;
+}) {
+  const patch = (next: Partial<QualityAcceptanceBypassReportDraft>) => onChange({ ...value, ...next });
+  return (
+    <div className="qms-bypass-edit-grid">
+      <label><span className="qms-label">من</span><input className="qms-input" type="date" value={value.from} onChange={(event) => patch({ from: event.target.value })} /></label>
+      <label><span className="qms-label">إلى</span><input className="qms-input" type="date" value={value.to} onChange={(event) => patch({ to: event.target.value })} /></label>
+      <label><span className="qms-label">الكمية</span><input className="qms-input" type="number" min="0" value={value.quantity ?? ''} onChange={(event) => patch({ quantity: Number(event.target.value) })} /></label>
+      <label><span className="qms-label">المنتج</span>
+        <select className="qms-input" value={value.productName ? productOptions.find((option) => option.label === value.productName)?.value || '' : ''} onChange={(event) => {
+          const option = productOptions.find((item) => item.value === event.target.value);
+          patch({ productName: option?.label || '', productCode: option?.value || '' });
+        }}>
+          <option value="">اختر المنتج</option>
+          {productOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      </label>
+      <label><span className="qms-label">الخط</span>
+        <select className="qms-input" value={value.lineName ? lineOptions.find((option) => option.label === value.lineName)?.value || '' : ''} onChange={(event) => {
+          const option = lineOptions.find((item) => item.value === event.target.value);
+          patch({ lineName: option?.label || '' });
+        }}>
+          <option value="">اختر الخط</option>
+          {lineOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      </label>
+      <label><span className="qms-label">القرار</span>
+        <select className="qms-input" value={value.status} onChange={(event) => patch({ status: event.target.value as 'مقبول' | 'مرفوض' })}>
+          <option value="مقبول">مقبول</option>
+          <option value="مرفوض">مرفوض</option>
+        </select>
+      </label>
+      <label><span className="qms-label">وصف العيب</span><textarea className="qms-input" rows={3} value={value.defectDescription} onChange={(event) => patch({ defectDescription: event.target.value })} /></label>
+      <label><span className="qms-label">الملاحظات</span><textarea className="qms-input" rows={3} value={value.observations} onChange={(event) => patch({ observations: event.target.value })} /></label>
+      <label><span className="qms-label">صور العينة</span><input className="qms-input" type="file" accept="image/*" multiple onChange={(event) => {
+        const files = Array.from(event.target.files || []).slice(0, 4);
+        patch({ sampleFiles: files });
+      }} /></label>
+      <label><span className="qms-label">صور التقرير الورقي</span><input className="qms-input" type="file" accept="image/*" multiple onChange={(event) => {
+        const files = Array.from(event.target.files || []).slice(0, 6);
+        patch({ reportFiles: files });
+      }} /></label>
+    </div>
+  );
+}
+
+type QualityReportCard = {
+  id: string;
+  title: string;
+  description: string;
+  kind: QualityReportKind;
+  custom?: boolean;
+  view?: 'acceptance-bypass';
+};
+
+const REPORT_CARD_LIBRARY: QualityReportCard[] = [
+  { id: 'acceptance-bypass', title: 'تقارير قبول بتجاوز', description: 'قرارات القبول اليدوي وسجل كل تقرير تجاوز', kind: 'all', view: 'acceptance-bypass' },
+  { id: 'all-pallets', title: 'تقرير البالتات', description: 'جميع بيانات البالتات الفحصية والإنتاجية', kind: 'all' },
+  { id: 'daily-production', title: 'جودة وإنتاج الخطوط', description: 'مقارنة الإنتاج والفحص لكل خط', kind: 'daily' },
+  { id: 'product-summary', title: 'تقرير الأجهزة', description: 'الإنتاج والمفحوص والمنتظر حسب المنتج', kind: 'product' },
+  { id: 'waiting-inspection', title: 'بانتظار الفحص', description: 'البالتات التي لم يكتمل فحصها بعد', kind: 'waiting' },
+  { id: 'rejected-pallets', title: 'البالتات المرفوضة', description: 'السجلات المرفوضة وأسباب الرفض', kind: 'rejected' },
+  { id: 'reject-reasons', title: 'أسباب الرفض', description: 'تحليل العيوب وكثافة كل سبب', kind: 'reasons' },
+  { id: 'inspector-performance', title: 'أداء المراقبين', description: 'مؤشرات الفحص لكل مراقب', kind: 'inspectors' },
+];
 
 export const QualityReports: React.FC = () => {
   const { can } = usePermission();
@@ -59,6 +150,31 @@ export const QualityReports: React.FC = () => {
   const [scrapRows, setScrapRows] = useState<Awaited<ReturnType<typeof qualityScrapService.listRange>> | null>(null);
   const [scrapDenied, setScrapDenied] = useState(false);
   const [error, setError] = useState('');
+  const [activeCardId, setActiveCardId] = useState('');
+  const [editingMode, setEditingMode] = useState(false);
+  const [addReportOpen, setAddReportOpen] = useState(false);
+  const [editCardOpen, setEditCardOpen] = useState(false);
+  const [cardDraftName, setCardDraftName] = useState('');
+  const [cardDraftKind, setCardDraftKind] = useState<QualityReportKind>('all');
+  const [editingCardId, setEditingCardId] = useState('');
+  const [customCards, setCustomCards] = useState<QualityReportCard[]>([]);
+  const [selectedBypassReportId, setSelectedBypassReportId] = useState('');
+  const [bypassReports, setBypassReports] = useState<QualityAcceptanceBypassReportDraft[]>([]);
+  const [bypassReportsLoaded, setBypassReportsLoaded] = useState(false);
+  const [savingBypassReport, setSavingBypassReport] = useState(false);
+  const [bypassAddOpen, setBypassAddOpen] = useState(false);
+  const [bypassForm, setBypassForm] = useState<QualityAcceptanceBypassReportDraft>({
+    id: '',
+    from: today,
+    to: today,
+    status: 'مقبول',
+    observations: '',
+    defectDescription: '',
+    notes: '',
+    imageUrls: [],
+    reportImageUrls: [],
+  });
+  const [editBypassOpen, setEditBypassOpen] = useState(false);
   const scrapReadable = can('quality.scrap.view');
   const canPrintReport = qualityRecordPrintAllowed(permissions, 'quality.reports.view');
   const canPrintPallet = qualityRecordPrintAllowed(permissions, 'quality.pallets.view');
@@ -86,6 +202,70 @@ export const QualityReports: React.FC = () => {
     });
     return () => { cancelled = true; };
   }, [from, to, scrapReadable]);
+
+  useEffect(() => {
+    const key = `quality-report-cards:${activeTenantId()}`;
+    try {
+      const saved = window.localStorage.getItem(key);
+      if (!saved) {
+        setCustomCards([]);
+        return;
+      }
+      const parsed = JSON.parse(saved) as QualityReportCard[];
+      setCustomCards(parsed.filter((card) =>
+        card && typeof card.id === 'string'
+        && typeof card.title === 'string'
+        && card.kind in QUALITY_REPORT_COLUMNS,
+      ));
+    } catch {
+      setCustomCards([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    const key = `quality-report-cards:${activeTenantId()}`;
+    if (!customCards.length) {
+      window.localStorage.removeItem(key);
+      return;
+    }
+    window.localStorage.setItem(key, JSON.stringify(customCards));
+  }, [customCards]);
+
+  useEffect(() => {
+    let cancelled = false;
+    qualityAcceptanceBypassService.listRange(from, to)
+      .then((reports) => {
+        if (cancelled) return;
+        setBypassReports(reports.map((report) => ({
+          id: report.id,
+          from: report.from,
+          to: report.to,
+          status: report.status,
+          observations: report.observations,
+          defectDescription: report.defectDescription,
+          notes: report.notes,
+          productName: report.productName,
+          productCode: report.productCode,
+          lineName: report.lineName,
+          workOrderNumber: report.workOrderNumber,
+          quantity: report.quantity,
+          palletNumber: report.palletNumber,
+          inspectedQuantity: report.inspectedQuantity,
+          rejectedQuantity: report.rejectedQuantity,
+          overrideReason: report.overrideReason,
+          qualityName: report.qualityName,
+          productionName: report.productionName,
+          handlingName: report.handlingName,
+          imageUrls: report.imageRefs.map((ref) => ref.imageUrl),
+          reportImageUrls: report.reportImageRefs.map((ref) => ref.imageUrl),
+          imageRefs: report.imageRefs,
+          reportImageRefs: report.reportImageRefs,
+        })));
+      })
+      .catch((loadError: unknown) => toast.error(qualityUserMessage(loadError, 'تعذر تحميل تقارير قبول التجاوز')))
+      .finally(() => { if (!cancelled) setBypassReportsLoaded(true); });
+    return () => { cancelled = true; };
+  }, [from, to]);
 
   const filtered = useMemo(() => filterQualityPallets(rows, {
     lineId,
@@ -134,6 +314,45 @@ export const QualityReports: React.FC = () => {
     reasonId ? masters.reasons.find((reason) => reason.id === reasonId)?.labelAr : '',
   ].filter((label): label is string => Boolean(label));
 
+  const openReportCard = (card: QualityReportCard) => {
+    setActiveCardId(card.id);
+    setReportKind(card.kind);
+    setSelectedColumns(QUALITY_REPORT_COLUMNS[card.kind].map((column) => column.id));
+    setEditingMode(false);
+    if (card.view === 'acceptance-bypass') {
+      setSelectedBypassReportId('');
+    }
+    if (card.kind === 'waiting') { setInspectionStatus('في انتظار الفحص'); setPalletDecision(''); }
+    else if (card.kind === 'rejected') { setInspectionStatus(''); setPalletDecision('مرفوض'); }
+    else { setInspectionStatus(''); setPalletDecision(''); }
+  };
+
+  const addReportCard = () => {
+    const title = cardDraftName.trim();
+    if (!title) return;
+    const card: QualityReportCard = {
+      id: `custom-${Date.now()}`,
+      title,
+      description: 'تقرير مخصص قابل للتصفية والطباعة والتصدير',
+      kind: cardDraftKind,
+      custom: true,
+    };
+    setCustomCards((current) => [...current, card]);
+    setAddReportOpen(false);
+    setCardDraftName('');
+    setCardDraftKind('all');
+  };
+
+  const saveCardEdit = () => {
+    const title = cardDraftName.trim();
+    if (!title || !editingCardId) return;
+    setCustomCards((current) => current.map((card) => card.id === editingCardId
+      ? { ...card, title, kind: cardDraftKind, description: 'تقرير مخصص قابل للتصفية والطباعة والتصدير' }
+      : card));
+    setEditCardOpen(false);
+    setEditingCardId('');
+  };
+
   const printReport = () => {
     if (!canPrintReport || filtered.length === 0) return;
     printDocument({
@@ -163,130 +382,497 @@ export const QualityReports: React.FC = () => {
     });
   };
 
+  const printAcceptanceBypass = (draft: QualityAcceptanceBypassReportDraft) => {
+    if (!canPrintReport) return;
+    printDocument({
+      documentTitle: `قبول-بتجاوز-${draft.productCode || draft.productName || draft.id}`,
+      printSettings: printTemplate,
+      render: (ref) => (
+        <QualityAcceptanceBypassPrint
+          ref={ref}
+          draft={draft}
+          printSettings={printTemplate}
+        />
+      ),
+    });
+  };
+
+  const allCards = [...REPORT_CARD_LIBRARY, ...customCards];
+  const activeCard = allCards.find((card) => card.id === activeCardId);
+  const isAcceptanceBypassCard = activeCard?.view === 'acceptance-bypass';
+
   return (
-    <QmsPage title="تقارير الجودة" subtitle={workOrderId ? `النطاق ${formatQualityRange(from, to)}` : 'بالتات النطاق المحدد'}>
-      <div className="qms-card" style={{ marginBottom: 12 }}>
-        <div className="qms-row">
-          <label><span className="qms-label">نوع التقرير</span>
-            <select className="qms-input" value={reportKind} onChange={(event) => {
-              const next = event.target.value as QualityReportKind;
-              setReportKind(next);
-              setSelectedColumns(QUALITY_REPORT_COLUMNS[next].map((column) => column.id));
-              if (next === 'waiting') { setInspectionStatus('في انتظار الفحص'); setPalletDecision(''); }
-              else if (next === 'rejected') { setInspectionStatus(''); setPalletDecision('مرفوض'); }
-              else { setInspectionStatus(''); setPalletDecision(''); }
-            }}>
-              <option value="all">كل البالتات</option>
-              <option value="daily">جودة وإنتاج الخطوط</option>
-              <option value="product">الأجهزة: إنتاج ومفحوص وانتظار</option>
-              <option value="waiting">بانتظار الفحص</option>
-              <option value="rejected">المرفوضة</option>
-              <option value="reasons">أسباب الرفض</option>
-              <option value="inspectors">أداء المراقبين</option>
-            </select>
-          </label>
-          <label><span className="qms-label">من</span><input className="qms-input" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
-          <label><span className="qms-label">إلى</span><input className="qms-input" type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
-          <MasterSelect label="الخط" value={lineId} onChange={setLineId} placeholder="كل الخطوط" options={masters.lines.map((line) => ({ value: line.id || '', label: line.name }))} />
-          <MasterSelect label="المنتج" value={productId} onChange={setProductId} placeholder="كل المنتجات" options={masters.products.map((product) => ({ value: product.id || '', label: product.name }))} />
-          <label><span className="qms-label">أمر الشغل</span><input className="qms-input" value={workOrderId} onChange={(event) => setWorkOrderId(event.target.value)} placeholder="معرّف الأمر" /></label>
-          <label><span className="qms-label">الحالة</span>
-            <select className="qms-input" value={inspectionStatus} onChange={(event) => setInspectionStatus(event.target.value)}>
-              <option value="">الكل</option>
-              <option value="في انتظار الفحص">في انتظار الفحص</option>
-              <option value="جاري الفحص">جاري الفحص</option>
-              <option value="تم الفحص">تم الفحص</option>
-            </select>
-          </label>
-          <label><span className="qms-label">القرار</span>
-            <select className="qms-input" value={palletDecision} onChange={(event) => setPalletDecision(event.target.value)}>
-              <option value="">الكل</option>
-              <option value="مقبول">مقبول</option>
-              <option value="مرفوض">مرفوض</option>
-              <option value="قيد الفحص">قيد الفحص</option>
-            </select>
-          </label>
-          <MasterSelect label="سبب العيب" value={reasonId} onChange={setReasonId} placeholder="كل الأسباب" options={masters.reasons.map((reason) => ({ value: reason.id, label: `${reason.labelAr} (${reason.code})` }))} />
-        </div>
-        <div className="qms-row" style={{ marginTop: 8 }}>
-          <span className="qms-label">أعمدة التقرير</span>
-          {QUALITY_REPORT_COLUMNS[reportKind].map((column) => (
-            <label key={column.id}>
-              <input
-                type="checkbox"
-                checked={visibleColumns.some((item) => item.id === column.id)}
-                onChange={(event) => {
-                  const next = event.target.checked
-                    ? [...selectedColumns, column.id]
-                    : selectedColumns.filter((id) => id !== column.id);
-                  if (QUALITY_REPORT_COLUMNS[reportKind].every((item) => !next.includes(item.id))) return;
-                  setSelectedColumns(next);
-                }}
-              />
-              {' '}{column.label}
-            </label>
-          ))}
-          <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setSelectedColumns(QUALITY_REPORT_COLUMNS[reportKind].map((column) => column.id))}>تحديد الكل</button>
-        </div>
-        <div className="qms-row">
-          {canPrintReport && (reportKind === 'all' || reportKind === 'waiting' || reportKind === 'rejected') ? (
-            <button type="button" className="qms-btn qms-btn-ghost" disabled={filtered.length === 0 || Boolean(error)} onClick={printReport}>طباعة التقرير</button>
-          ) : null}
-          {can('quality.reports.export') ? (
-            <button type="button" className="qms-btn qms-btn-primary" disabled={records.length === 0 || Boolean(error)} onClick={() => {
-              const sheet = XLSX.utils.json_to_sheet(records.map((row) => Object.fromEntries(visibleColumns.map((column) => [column.label, row.cells[column.id] ?? '']))));
-              const book = XLSX.utils.book_new();
-              XLSX.utils.book_append_sheet(book, sheet, 'الجودة');
-              saveAs(new Blob([XLSX.write(book, { bookType: 'xlsx', type: 'array' })]), `quality-${from}.xlsx`);
-            }}>تصدير Excel</button>
-          ) : null}
-          {can('quality.reports.export') ? (
-            <button type="button" className="qms-btn qms-btn-ghost" disabled={records.length === 0 || Boolean(error)} onClick={() => {
-              const header = visibleColumns.map((column) => csvCell(column.label)).join(',');
-              const body = records.map((row) => visibleColumns.map((column) => csvCell(row.cells[column.id] ?? '')).join(','));
-              saveAs(new Blob([`\uFEFF${[header, ...body].join('\n')}`], { type: 'text/csv;charset=utf-8' }), `quality-${from}.csv`);
-            }}>تصدير CSV</button>
-          ) : null}
-        </div>
-        <p className="qms-muted">{records.length} سجل. الكمية المنتجة من تقارير الإنتاج، وكمية البالتة تبقى كمية الدفعة.</p>
-        <p className="qms-muted">
-          إنتاج التقارير: {inspectionFilters ? 'غير مرتبط بهذه التصفية' : totals.reportedProduction == null ? 'لا توجد تقارير' : totals.reportedProduction}
-          . حجم الدفعات: {totals.lotUnits}
-          . العينة: {totals.inspected}
-          . عيوب الفحص: {totals.defects}
-          . الهالك: {scrapDenied ? 'غير متاح' : inspectionFilters ? 'غير مرتبط بهذه التصفية' : totals.scrap == null ? 'لا توجد سجلات' : totals.scrap}
-          .
-        </p>
-        {error ? <p>{error}</p> : null}
-      </div>
-      <div className="qms-card" style={{ overflowX: 'auto' }}>
-        <table className="qms-table">
-          <thead>
-            <tr>
-              {visibleColumns.map((column) => <th key={column.id}>{column.label}</th>)}
-              {records.some((row) => row.palletId) ? <th></th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {records.map((row, index) => {
-              const pallet = row.palletId ? filtered.find((item) => item.id === row.palletId) : undefined;
+    <QmsPage
+      title={activeCard ? activeCard.title : 'تقارير الجودة'}
+      subtitle={activeCard ? `${formatQualityRange(from, to)} · تقرير قابل للتعديل والطباعة` : 'اختر تقريرًا لعرضه، أو أضف بطاقة تقرير جديدة'}
+      actions={
+        activeCard ? (
+          <>
+            <button type="button" className="qms-btn qms-btn-ghost" onClick={() => { setActiveCardId(''); setEditingMode(false); }}>
+              <LayoutGrid size={16} aria-hidden="true" />كل التقارير
+            </button>
+            <button type="button" className={editingMode ? 'qms-btn qms-btn-primary' : 'qms-btn qms-btn-ghost'} onClick={() => setEditingMode((current) => !current)}>
+              <Pencil size={16} aria-hidden="true" />{editingMode ? 'إنهاء التعديل' : 'تعديل التقرير'}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="qms-btn qms-btn-primary" onClick={() => setAddReportOpen(true)}>
+            <Plus size={17} aria-hidden="true" />إضافة تقرير
+          </button>
+        )
+      }
+    >
+      {!activeCard ? (
+        <div className="qms-report-cards" aria-label="بطاقات تقارير الجودة">
+          {allCards.map((card) => {
+            if (card.view === 'acceptance-bypass') {
               return (
-                <tr key={row.palletId || `${reportKind}-${index}`} className={pallet?.palletDecision === 'مرفوض' ? 'qms-rejected' : undefined}>
-                  {visibleColumns.map((column) => <td key={column.id}>{row.cells[column.id] ?? '—'}</td>)}
-                  {records.some((item) => item.palletId) ? (
-                    <td>
-                      {canPrintPallet && pallet ? (
-                        <button type="button" className="qms-btn qms-btn-ghost" onClick={() => printPallet(pallet)}>طباعة</button>
-                      ) : null}
-                    </td>
-                  ) : null}
-                </tr>
+                <article className="qms-report-card" key={card.id}>
+                  <button type="button" className="qms-report-card-open" onClick={() => openReportCard(card)} aria-label={`فتح ${card.title}`}>
+                    <span className="qms-report-card-icon"><FileText size={22} aria-hidden="true" /></span>
+                    <span className="qms-report-card-copy">
+                      <strong>{card.title}</strong>
+                      <small>{card.description}</small>
+                    </span>
+                    <span className="qms-report-card-meta">
+                      <b>{bypassReports.length}</b>
+                      <span>تقرير</span>
+                    </span>
+                    <ArrowRight size={18} className="qms-report-card-arrow" aria-hidden="true" />
+                  </button>
+                </article>
+              );
+            }
+            const cardRecords = qualityReportRecords({
+              kind: card.kind,
+              pallets: card.kind === 'waiting'
+                ? filtered.filter((row) => row.inspectionStatus === 'في انتظار الفحص')
+                : card.kind === 'rejected'
+                  ? filtered.filter((row) => row.palletDecision === 'مرفوض')
+                  : filtered,
+              production: card.kind === 'daily' || card.kind === 'product' ? labeledProduction : [],
+            });
+            return (
+              <article className="qms-report-card" key={card.id}>
+                <button type="button" className="qms-report-card-open" onClick={() => openReportCard(card)} aria-label={`فتح ${card.title}`}>
+                  <span className="qms-report-card-icon"><FileText size={22} aria-hidden="true" /></span>
+                  <span className="qms-report-card-copy">
+                    <strong>{card.title}</strong>
+                    <small>{card.description}</small>
+                  </span>
+                  <span className="qms-report-card-meta">
+                    <b>{cardRecords.length}</b>
+                    <span>سجل</span>
+                  </span>
+                  <ArrowRight size={18} className="qms-report-card-arrow" aria-hidden="true" />
+                </button>
+                {card.custom ? (
+                  <div className="qms-report-card-actions">
+                    <button type="button" className="qms-btn qms-btn-ghost" onClick={() => {
+                      setEditingCardId(card.id);
+                      setCardDraftName(card.title);
+                      setCardDraftKind(card.kind);
+                      setEditCardOpen(true);
+                    }}><Pencil size={15} aria-hidden="true" />تعديل الكارد</button>
+                    <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setCustomCards((current) => current.filter((item) => item.id !== card.id))}>
+                      <Trash2 size={15} aria-hidden="true" />حذف
+                    </button>
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
+      ) : isAcceptanceBypassCard ? (
+        <>
+          <section className="qms-card qms-bypass-toolbar" aria-label="تصفية تقارير القبول بتجاوز">
+            <div className="qms-row">
+              <div className="qms-bypass-toolbar-actions" style={{ marginInlineStart: 'auto' }}>
+                <button type="button" className="qms-btn qms-btn-primary" onClick={() => {
+                  setBypassForm({
+                    id: '',
+                    from,
+                    to,
+                    status: 'مقبول',
+                    observations: '',
+                    defectDescription: '',
+                    notes: '',
+                    imageUrls: [],
+                    reportImageUrls: [],
+                  });
+                  setBypassAddOpen(true);
+                }}><Plus size={16} aria-hidden="true" />إضافة تقرير</button>
+              </div>
+            </div>
+          </section>
+          <section className="qms-bypass-report-grid" aria-label="تقارير القبول بتجاوز">
+            {bypassReports.map((draft) => {
+              return (
+                <article className="qms-bypass-report-card" key={draft.id}>
+                  <div className="qms-bypass-report-card-head">
+                    <span>تقرير قبول بتجاوز</span>
+                    <b>{draft.productCode || 'بدون كود'}</b>
+                  </div>
+                  <h2>{draft.productName || 'موديل غير محدد'}</h2>
+                  <dl>
+                    <div><dt>الفترة</dt><dd>{formatQualityRange(draft.from, draft.to)}</dd></div>
+                    <div><dt>الخط</dt><dd>{draft.lineName || '—'}</dd></div>
+                    <div><dt>البالتة</dt><dd>{draft.palletNumber ?? '—'}</dd></div>
+                    <div><dt>العيوب</dt><dd>{draft.rejectedQuantity ?? 0}</dd></div>
+                  </dl>
+                  <p>{draft.defectDescription || draft.overrideReason || draft.observations || 'تم القبول يدويًا وفق قرار التجاوز.'}</p>
+                  <div className="qms-bypass-report-card-actions">
+                    <button type="button" className="qms-btn qms-btn-ghost" onClick={() => {
+                      setSelectedBypassReportId(draft.id);
+                      setBypassForm(draft);
+                      setEditBypassOpen(true);
+                    }}><Pencil size={15} aria-hidden="true" />تعديل التقرير</button>
+                    <button type="button" className="qms-btn qms-btn-primary" disabled={!canPrintReport} onClick={() => printAcceptanceBypass(draft)}><Printer size={15} aria-hidden="true" />طباعة</button>
+                    <button type="button" className="qms-btn qms-btn-ghost" disabled={savingBypassReport} onClick={async () => {
+                      setSavingBypassReport(true);
+                      try {
+                        await qualityAcceptanceBypassService.remove(draft.id);
+                        setBypassReports((current) => current.filter((item) => item.id !== draft.id));
+                        toast.success('تم حذف تقرير قبول التجاوز');
+                      } catch (error: unknown) {
+                        toast.error(qualityUserMessage(error, 'تعذر حذف التقرير'));
+                      } finally {
+                        setSavingBypassReport(false);
+                      }
+                    }}><Trash2 size={15} aria-hidden="true" />حذف</button>
+                  </div>
+                  {draft.imageUrls?.length ? <img className="qms-bypass-card-preview" src={draft.imageUrls[0]} alt={draft.productName || 'صورة العينة'} /> : null}
+                </article>
               );
             })}
-          </tbody>
-        </table>
-        {records.length === 0 ? <p>لا توجد بيانات مطابقة.</p> : null}
-      </div>
+            {bypassReports.length === 0 ? (
+              <p className="qms-dashboard-empty" style={{ gridColumn: '1 / -1' }}>
+                لا توجد سجلات قبول يدوي بتجاوز ضمن التصفية والفترة المحددة.
+              </p>
+            ) : null}
+          </section>
+        </>
+      ) : (
+        <>
+          <section className={`qms-card qms-report-detail-toolbar ${editingMode ? 'is-editing' : ''}`} aria-label="خيارات التقرير">
+            {editingMode ? (
+              <>
+                <div className="qms-row">
+                  <label><span className="qms-label">من</span><input className="qms-input" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+                  <label><span className="qms-label">إلى</span><input className="qms-input" type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+                  <MasterSelect label="الخط" value={lineId} onChange={setLineId} placeholder="كل الخطوط" options={masters.lines.map((line) => ({ value: line.id || '', label: line.name }))} />
+                  <MasterSelect label="المنتج" value={productId} onChange={setProductId} placeholder="كل المنتجات" options={masters.products.map((product) => ({ value: product.id || '', label: product.name }))} />
+                  <label><span className="qms-label">أمر الشغل</span><input className="qms-input" value={workOrderId} onChange={(event) => setWorkOrderId(event.target.value)} placeholder="معرّف الأمر" /></label>
+                  <label><span className="qms-label">الحالة</span>
+                    <select className="qms-input" value={inspectionStatus} onChange={(event) => setInspectionStatus(event.target.value)}>
+                      <option value="">الكل</option>
+                      <option value="في انتظار الفحص">في انتظار الفحص</option>
+                      <option value="جاري الفحص">جاري الفحص</option>
+                      <option value="تم الفحص">تم الفحص</option>
+                    </select>
+                  </label>
+                  <label><span className="qms-label">القرار</span>
+                    <select className="qms-input" value={palletDecision} onChange={(event) => setPalletDecision(event.target.value)}>
+                      <option value="">الكل</option>
+                      <option value="مقبول">مقبول</option>
+                      <option value="مرفوض">مرفوض</option>
+                      <option value="قيد الفحص">قيد الفحص</option>
+                    </select>
+                  </label>
+                  <MasterSelect label="سبب العيب" value={reasonId} onChange={setReasonId} placeholder="كل الأسباب" options={masters.reasons.map((reason) => ({ value: reason.id, label: `${reason.labelAr} (${reason.code})` }))} />
+                </div>
+                <div className="qms-row qms-report-column-picker">
+                  <span className="qms-label">أعمدة التقرير</span>
+                  {QUALITY_REPORT_COLUMNS[reportKind].map((column) => (
+                    <label key={column.id}>
+                      <input
+                        type="checkbox"
+                        checked={visibleColumns.some((item) => item.id === column.id)}
+                        onChange={(event) => {
+                          const next = event.target.checked
+                            ? [...selectedColumns, column.id]
+                            : selectedColumns.filter((id) => id !== column.id);
+                          if (QUALITY_REPORT_COLUMNS[reportKind].every((item) => !next.includes(item.id))) return;
+                          setSelectedColumns(next);
+                        }}
+                      />
+                      {' '}{column.label}
+                    </label>
+                  ))}
+                  <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setSelectedColumns(QUALITY_REPORT_COLUMNS[reportKind].map((column) => column.id))}>تحديد الكل</button>
+                </div>
+              </>
+            ) : (
+              <div className="qms-report-view-summary">
+                <div><span>الفترة</span><strong>{formatQualityRange(from, to)}</strong></div>
+                <div><span>عدد السجلات</span><strong>{records.length}</strong></div>
+                <div><span>كمية العينة</span><strong>{totals.inspected}</strong></div>
+                <div><span>العيوب</span><strong>{totals.defects}</strong></div>
+              </div>
+            )}
+            <div className="qms-row qms-report-actions">
+              {canPrintReport && (reportKind === 'all' || reportKind === 'waiting' || reportKind === 'rejected') ? (
+                <button type="button" className="qms-btn qms-btn-ghost" disabled={filtered.length === 0 || Boolean(error)} onClick={printReport}><Printer size={16} aria-hidden="true" />طباعة التقرير</button>
+              ) : null}
+              {can('quality.reports.export') ? (
+                <button type="button" className="qms-btn qms-btn-primary" disabled={records.length === 0 || Boolean(error)} onClick={() => {
+                  const sheet = XLSX.utils.json_to_sheet(records.map((row) => Object.fromEntries(visibleColumns.map((column) => [column.label, row.cells[column.id] ?? '']))));
+                  const book = XLSX.utils.book_new();
+                  XLSX.utils.book_append_sheet(book, sheet, 'الجودة');
+                  saveAs(new Blob([XLSX.write(book, { bookType: 'xlsx', type: 'array' })]), `quality-${from}.xlsx`);
+                }}>تصدير Excel</button>
+              ) : null}
+              {can('quality.reports.export') ? (
+                <button type="button" className="qms-btn qms-btn-ghost" disabled={records.length === 0 || Boolean(error)} onClick={() => {
+                  const header = visibleColumns.map((column) => csvCell(column.label)).join(',');
+                  const body = records.map((row) => visibleColumns.map((column) => csvCell(row.cells[column.id] ?? '')).join(','));
+                  saveAs(new Blob([`\uFEFF${[header, ...body].join('\n')}`], { type: 'text/csv;charset=utf-8' }), `quality-${from}.csv`);
+                }}>تصدير CSV</button>
+              ) : null}
+            </div>
+            {error ? <p className="qms-error">{error}</p> : null}
+          </section>
+          <section className="qms-card qms-report-sheet" aria-label="معاينة التقرير">
+            <header className="qms-report-sheet-header">
+              <div>
+                <span>تقرير الجودة</span>
+                <h2>{activeCard.title}</h2>
+              </div>
+              <div>
+                <span>الفترة</span>
+                <strong>{formatQualityRange(from, to)}</strong>
+              </div>
+            </header>
+            <div className="qms-report-sheet-kpis">
+              <div><span>السجلات</span><strong>{records.length}</strong></div>
+              <div><span>كمية الدفعات</span><strong>{totals.lotUnits}</strong></div>
+              <div><span>العينة المفحوصة</span><strong>{totals.inspected}</strong></div>
+              <div><span>العيوب</span><strong>{totals.defects}</strong></div>
+            </div>
+            <div className="qms-table-wrap qms-report-table-wrap">
+              <table className="qms-table qms-report-table">
+                <thead>
+                  <tr>
+                    {visibleColumns.map((column) => <th key={column.id}>{column.label}</th>)}
+                    {records.some((row) => row.palletId) ? <th>الإجراء</th> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {records.map((row, index) => {
+                    const pallet = row.palletId ? filtered.find((item) => item.id === row.palletId) : undefined;
+                    return (
+                      <tr key={row.palletId || `${reportKind}-${index}`} className={pallet?.palletDecision === 'مرفوض' ? 'qms-rejected' : undefined}>
+                        {visibleColumns.map((column) => <td key={column.id}>{row.cells[column.id] ?? '—'}</td>)}
+                        {records.some((item) => item.palletId) ? (
+                          <td>{canPrintPallet && pallet ? <button type="button" className="qms-btn qms-btn-ghost" onClick={() => printPallet(pallet)}><Printer size={15} aria-hidden="true" />طباعة</button> : null}</td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {records.length === 0 ? <p className="qms-dashboard-empty">لا توجد بيانات مطابقة للفترة والتصفية المحددة.</p> : null}
+          </section>
+        </>
+      )}
+
+      <Dialog open={bypassAddOpen} onOpenChange={setBypassAddOpen}>
+        <DialogContent dir="rtl" className="qms-dialog-body max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>إضافة تقرير قبول بتجاوز</DialogTitle>
+            <DialogDescription>أدخل بيانات التقرير كما في نموذج القبول بتجاوز، ثم احفظه ككارد مستقل.</DialogDescription>
+          </DialogHeader>
+          <BypassReportForm
+            value={bypassForm}
+            onChange={setBypassForm}
+            productOptions={masters.products.map((product) => ({ value: product.code || product.id || '', label: product.name }))}
+            lineOptions={masters.lines.map((line) => ({ value: line.id || '', label: line.name }))}
+          />
+          <DialogFooter>
+            <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setBypassAddOpen(false)}>إلغاء</button>
+            <button type="button" className="qms-btn qms-btn-primary" disabled={savingBypassReport || !bypassForm.productName?.trim()} onClick={async () => {
+              setSavingBypassReport(true);
+              try {
+                await qualityAcceptanceBypassService.save({
+                  from: bypassForm.from,
+                  to: bypassForm.to,
+                  status: bypassForm.status,
+                  observations: bypassForm.observations,
+                  defectDescription: bypassForm.defectDescription,
+                  notes: bypassForm.notes,
+                  productName: bypassForm.productName || '',
+                  productCode: bypassForm.productCode || '',
+                  lineName: bypassForm.lineName || '',
+                  workOrderNumber: bypassForm.workOrderNumber,
+                  quantity: bypassForm.quantity || 0,
+                  palletNumber: bypassForm.palletNumber,
+                  inspectedQuantity: bypassForm.inspectedQuantity,
+                  rejectedQuantity: bypassForm.rejectedQuantity,
+                  overrideReason: bypassForm.overrideReason,
+                  qualityName: bypassForm.qualityName,
+                  productionName: bypassForm.productionName,
+                  handlingName: bypassForm.handlingName,
+                  imageFiles: bypassForm.sampleFiles || [],
+                  existingImageRefs: bypassForm.imageRefs || [],
+                  reportImageFiles: bypassForm.reportFiles || [],
+                  existingReportImageRefs: bypassForm.reportImageRefs || [],
+                });
+                toast.success('تمت إضافة تقرير قبول التجاوز');
+                setBypassAddOpen(false);
+                const reports = await qualityAcceptanceBypassService.listRange(from, to);
+                setBypassReports(reports.map((report) => ({
+                  id: report.id,
+                  from: report.from,
+                  to: report.to,
+                  status: report.status,
+                  observations: report.observations,
+                  defectDescription: report.defectDescription,
+                  notes: report.notes,
+                  productName: report.productName,
+                  productCode: report.productCode,
+                  lineName: report.lineName,
+                  workOrderNumber: report.workOrderNumber,
+                  quantity: report.quantity,
+                  palletNumber: report.palletNumber,
+                  inspectedQuantity: report.inspectedQuantity,
+                  rejectedQuantity: report.rejectedQuantity,
+                  overrideReason: report.overrideReason,
+                  qualityName: report.qualityName,
+                  productionName: report.productionName,
+                  handlingName: report.handlingName,
+                  imageUrls: report.imageRefs.map((ref) => ref.imageUrl),
+                  reportImageUrls: report.reportImageRefs.map((ref) => ref.imageUrl),
+                  imageRefs: report.imageRefs,
+                  reportImageRefs: report.reportImageRefs,
+                })));
+              } catch (error: unknown) {
+                toast.error(qualityUserMessage(error, 'تعذر إضافة التقرير'));
+              } finally {
+                setSavingBypassReport(false);
+              }
+            }}><Plus size={16} aria-hidden="true" />إضافة التقرير</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editBypassOpen} onOpenChange={setEditBypassOpen}>
+        <DialogContent dir="rtl" className="qms-dialog-body max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>تعديل تقرير قبول بتجاوز</DialogTitle>
+            <DialogDescription>عدّل بيانات التقرير والصورة والتوقيعات كما في نموذج القبول بتجاوز.</DialogDescription>
+          </DialogHeader>
+          <BypassReportForm
+            value={bypassForm}
+            onChange={setBypassForm}
+            productOptions={masters.products.map((product) => ({ value: product.code || product.id || '', label: product.name }))}
+            lineOptions={masters.lines.map((line) => ({ value: line.id || '', label: line.name }))}
+          />
+          <DialogFooter>
+            <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setEditBypassOpen(false)}>إلغاء</button>
+            <button type="button" className="qms-btn qms-btn-primary" disabled={savingBypassReport} onClick={async () => {
+              setSavingBypassReport(true);
+              try {
+                await qualityAcceptanceBypassService.save({
+                  id: selectedBypassReportId,
+                  from: bypassForm.from,
+                  to: bypassForm.to,
+                  status: bypassForm.status,
+                  observations: bypassForm.observations,
+                  defectDescription: bypassForm.defectDescription,
+                  notes: bypassForm.notes,
+                  productName: bypassForm.productName || '',
+                  productCode: bypassForm.productCode || '',
+                  lineName: bypassForm.lineName || '',
+                  workOrderNumber: bypassForm.workOrderNumber,
+                  quantity: bypassForm.quantity || 0,
+                  palletNumber: bypassForm.palletNumber,
+                  inspectedQuantity: bypassForm.inspectedQuantity,
+                  rejectedQuantity: bypassForm.rejectedQuantity,
+                  overrideReason: bypassForm.overrideReason,
+                  qualityName: bypassForm.qualityName,
+                  productionName: bypassForm.productionName,
+                  handlingName: bypassForm.handlingName,
+                  imageFiles: bypassForm.sampleFiles || [],
+                  existingImageRefs: bypassForm.imageRefs || [],
+                  reportImageFiles: bypassForm.reportFiles || [],
+                  existingReportImageRefs: bypassForm.reportImageRefs || [],
+                });
+                toast.success('تم حفظ تقرير قبول التجاوز');
+                setEditBypassOpen(false);
+                const reports = await qualityAcceptanceBypassService.listRange(from, to);
+                setBypassReports(reports.map((report) => ({
+                  id: report.id,
+                  from: report.from,
+                  to: report.to,
+                  status: report.status,
+                  observations: report.observations,
+                  defectDescription: report.defectDescription,
+                  notes: report.notes,
+                  productName: report.productName,
+                  productCode: report.productCode,
+                  lineName: report.lineName,
+                  workOrderNumber: report.workOrderNumber,
+                  quantity: report.quantity,
+                  palletNumber: report.palletNumber,
+                  inspectedQuantity: report.inspectedQuantity,
+                  rejectedQuantity: report.rejectedQuantity,
+                  overrideReason: report.overrideReason,
+                  qualityName: report.qualityName,
+                  productionName: report.productionName,
+                  handlingName: report.handlingName,
+                  imageUrls: report.imageRefs.map((ref) => ref.imageUrl),
+                  reportImageUrls: report.reportImageRefs.map((ref) => ref.imageUrl),
+                  imageRefs: report.imageRefs,
+                  reportImageRefs: report.reportImageRefs,
+                })));
+              } catch (error: unknown) {
+                toast.error(qualityUserMessage(error, 'تعذر حفظ التقرير'));
+              } finally {
+                setSavingBypassReport(false);
+              }
+            }}><Pencil size={16} aria-hidden="true" />حفظ التقرير</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={addReportOpen} onOpenChange={setAddReportOpen}>
+        <DialogContent dir="rtl" className="qms-dialog-body max-w-lg">
+          <DialogHeader>
+            <DialogTitle>إضافة تقرير جديد</DialogTitle>
+            <DialogDescription>اختر نموذج التقرير وأعطه اسمًا واضحًا ليظهر ككارد مستقل.</DialogDescription>
+          </DialogHeader>
+          <label><span className="qms-label">اسم التقرير</span><input className="qms-input" value={cardDraftName} onChange={(event) => setCardDraftName(event.target.value)} placeholder="مثال: تقرير جودة أول يومية" /></label>
+          <label><span className="qms-label">نوع التقرير</span>
+            <select className="qms-input" value={cardDraftKind} onChange={(event) => setCardDraftKind(event.target.value as QualityReportKind)}>
+              {REPORT_CARD_LIBRARY.map((card) => <option key={card.kind} value={card.kind}>{card.title}</option>)}
+            </select>
+          </label>
+          <DialogFooter>
+            <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setAddReportOpen(false)}>إلغاء</button>
+            <button type="button" className="qms-btn qms-btn-primary" disabled={!cardDraftName.trim()} onClick={addReportCard}><Plus size={16} aria-hidden="true" />إضافة الكارد</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editCardOpen} onOpenChange={setEditCardOpen}>
+        <DialogContent dir="rtl" className="qms-dialog-body max-w-lg">
+          <DialogHeader>
+            <DialogTitle>تعديل بطاقة التقرير</DialogTitle>
+            <DialogDescription>عدّل الاسم ونوع العرض المرتبط بالكارد.</DialogDescription>
+          </DialogHeader>
+          <label><span className="qms-label">اسم التقرير</span><input className="qms-input" value={cardDraftName} onChange={(event) => setCardDraftName(event.target.value)} /></label>
+          <label><span className="qms-label">نوع التقرير</span>
+            <select className="qms-input" value={cardDraftKind} onChange={(event) => setCardDraftKind(event.target.value as QualityReportKind)}>
+              {REPORT_CARD_LIBRARY.map((card) => <option key={card.kind} value={card.kind}>{card.title}</option>)}
+            </select>
+          </label>
+          <DialogFooter>
+            <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setEditCardOpen(false)}>إلغاء</button>
+            <button type="button" className="qms-btn qms-btn-primary" disabled={!cardDraftName.trim()} onClick={saveCardEdit}><Pencil size={16} aria-hidden="true" />حفظ التعديل</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </QmsPage>
   );
 };

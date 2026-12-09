@@ -276,6 +276,36 @@ export interface QualityPhotoRef {
   createdAt: string;
 }
 
+export interface QualityAcceptanceBypassReport {
+  id: string;
+  tenantId: string;
+  moduleSource: 'qms';
+  from: string;
+  to: string;
+  status: 'مقبول' | 'مرفوض';
+  observations: string;
+  defectDescription: string;
+  notes: string;
+  productName: string;
+  productCode: string;
+  lineName: string;
+  workOrderNumber?: string;
+  quantity: number;
+  palletNumber?: number;
+  inspectedQuantity?: number;
+  rejectedQuantity?: number;
+  overrideReason?: string;
+  qualityName?: string;
+  productionName?: string;
+  handlingName?: string;
+  imageRefs: QualityPhotoRef[];
+  reportImageRefs: QualityPhotoRef[];
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
 export interface QualitySecondSortReport {
   id: string;
   tenantId: string;
