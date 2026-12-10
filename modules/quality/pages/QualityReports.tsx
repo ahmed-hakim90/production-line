@@ -29,7 +29,7 @@ import {
   type QualityReportKind,
 } from '../domain/qualityReportColumns';
 import { localDateIso } from '../domain/time';
-import type { QualityPallet } from '../model';
+import type { QualityLinePull, QualityPallet } from '../model';
 import {
   filterQualityPallets,
   formatQualityDate,
@@ -40,6 +40,7 @@ import {
 } from '../print/qualityPrintModel';
 import { activeTenantId, qualityUserMessage } from '../services/qualityGateway';
 import { qualityPalletService } from '../services/qualityPalletService';
+import { qualitySampleService } from '../services/qualitySampleService';
 import { qualityProductionQuery } from '../services/qualityProductionQuery';
 import { qualityScrapService } from '../services/qualitySecondSortService';
 import { qualityAcceptanceBypassService } from '../services/qualityAcceptanceBypassService';
@@ -49,6 +50,16 @@ const rangeDays = (from: string, to: string): number => {
   const start = new Date(`${from}T00:00:00`);
   const end = new Date(`${to}T00:00:00`);
   return Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+};
+
+const monthRange = (month: string) => {
+  const [year, monthNumber] = month.split('-').map(Number);
+  if (!year || !monthNumber) return { from: localDateIso(), to: localDateIso() };
+  const lastDay = new Date(year, monthNumber, 0).getDate();
+  return {
+    from: `${month}-01`,
+    to: `${month}-${String(lastDay).padStart(2, '0')}`,
+  };
 };
 
 function BypassReportForm({
@@ -117,12 +128,6 @@ type QualityReportCard = {
 
 const REPORT_CARD_LIBRARY: QualityReportCard[] = [
   { id: 'acceptance-bypass', title: 'تقارير قبول بتجاوز', description: 'قرارات القبول اليدوي وسجل كل تقرير تجاوز', kind: 'all', view: 'acceptance-bypass' },
-  { id: 'all-pallets', title: 'تقرير البالتات', description: 'جميع بيانات البالتات الفحصية والإنتاجية', kind: 'all' },
-  { id: 'daily-production', title: 'جودة وإنتاج الخطوط', description: 'مقارنة الإنتاج والفحص لكل خط', kind: 'daily' },
-  { id: 'product-summary', title: 'تقرير الأجهزة', description: 'الإنتاج والمفحوص والمنتظر حسب المنتج', kind: 'product' },
-  { id: 'waiting-inspection', title: 'بانتظار الفحص', description: 'البالتات التي لم يكتمل فحصها بعد', kind: 'waiting' },
-  { id: 'rejected-pallets', title: 'البالتات المرفوضة', description: 'السجلات المرفوضة وأسباب الرفض', kind: 'rejected' },
-  { id: 'reject-reasons', title: 'أسباب الرفض', description: 'تحليل العيوب وكثافة كل سبب', kind: 'reasons' },
   { id: 'inspector-performance', title: 'أداء المراقبين', description: 'مؤشرات الفحص لكل مراقب', kind: 'inspectors' },
 ];
 
@@ -137,6 +142,8 @@ export const QualityReports: React.FC = () => {
   const today = localDateIso();
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
+  const [inspectorDateMode, setInspectorDateMode] = useState<'day' | 'month' | 'range'>('day');
+  const [inspectorMonth, setInspectorMonth] = useState(today.slice(0, 7));
   const [lineId, setLineId] = useState('');
   const [productId, setProductId] = useState('');
   const [workOrderId, setWorkOrderId] = useState(linkedWorkOrderId);
@@ -146,6 +153,7 @@ export const QualityReports: React.FC = () => {
   const [selectedColumns, setSelectedColumns] = useState(QUALITY_REPORT_COLUMNS.all.map((column) => column.id));
   const [reasonId, setReasonId] = useState('');
   const [rows, setRows] = useState<QualityPallet[]>([]);
+  const [linePullRows, setLinePullRows] = useState<QualityLinePull[]>([]);
   const [productionRows, setProductionRows] = useState<Awaited<ReturnType<typeof qualityProductionQuery.quantitiesForRange>> | null>(null);
   const [scrapRows, setScrapRows] = useState<Awaited<ReturnType<typeof qualityScrapService.listRange>> | null>(null);
   const [scrapDenied, setScrapDenied] = useState(false);
@@ -182,11 +190,33 @@ export const QualityReports: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     setError('');
-    if (to < from || rangeDays(from, to) > 31) {
-      setError('نطاق التقرير 31 يوماً كحد أقصى.');
+    const maxDays = reportKind === 'inspectors' ? 366 : 31;
+    if (to < from || rangeDays(from, to) > maxDays) {
+      setError(reportKind === 'inspectors' ? 'نطاق تقرير الأداء سنة واحدة كحد أقصى.' : 'نطاق التقرير 31 يوماً كحد أقصى.');
       setRows([]);
+      setLinePullRows([]);
       return;
     }
+    if (reportKind === 'inspectors') {
+      setLinePullRows([]);
+      qualitySampleService.listPullsRange(from, to)
+        .then(async (pulls) => {
+          const detailedPulls = pulls.some((pull) => pull.defectCount > 0)
+            ? await qualitySampleService.withPullDefects(pulls.filter((pull) => pull.defectCount > 0))
+            : [];
+          if (cancelled) return;
+          const detailsById = new Map(detailedPulls.map((pull) => [pull.id, pull.defects || []]));
+          setLinePullRows(rowsMatchingTenant(pulls, activeTenantId()).map((pull) => ({
+            ...pull,
+            defects: detailsById.get(pull.id) || [],
+          })));
+        })
+        .catch((loadError: unknown) => {
+          if (!cancelled) setError(qualityUserMessage(loadError, 'تعذر تحميل أداء المراقبين'));
+        });
+      return () => { cancelled = true; };
+    }
+
     Promise.all([
       qualityPalletService.listByDateRange(from, to).then((list) => qualityPalletService.withDefects(list)),
       qualityProductionQuery.quantitiesForRange(from, to).catch(() => null),
@@ -201,7 +231,7 @@ export const QualityReports: React.FC = () => {
       if (!cancelled) setError(qualityUserMessage(loadError, 'تعذر تحميل التقرير'));
     });
     return () => { cancelled = true; };
-  }, [from, to, scrapReadable]);
+  }, [from, to, scrapReadable, reportKind]);
 
   useEffect(() => {
     const key = `quality-report-cards:${activeTenantId()}`;
@@ -297,6 +327,7 @@ export const QualityReports: React.FC = () => {
     kind: reportKind,
     pallets: filtered,
     production: reportKind === 'daily' || reportKind === 'product' ? labeledProduction : [],
+    linePulls: linePullRows,
   });
   const visibleColumns = reportColumnsFor(reportKind, selectedColumns);
   const totals = qualityReportTotals({
@@ -319,6 +350,11 @@ export const QualityReports: React.FC = () => {
     setReportKind(card.kind);
     setSelectedColumns(QUALITY_REPORT_COLUMNS[card.kind].map((column) => column.id));
     setEditingMode(false);
+    if (card.kind === 'inspectors') {
+      setInspectorDateMode('day');
+      setFrom(today);
+      setTo(today);
+    }
     if (card.view === 'acceptance-bypass') {
       setSelectedBypassReportId('');
     }
@@ -400,6 +436,7 @@ export const QualityReports: React.FC = () => {
   const allCards = [...REPORT_CARD_LIBRARY, ...customCards];
   const activeCard = allCards.find((card) => card.id === activeCardId);
   const isAcceptanceBypassCard = activeCard?.view === 'acceptance-bypass';
+  const isInspectorReportCard = activeCard?.kind === 'inspectors';
 
   return (
     <QmsPage
@@ -411,9 +448,11 @@ export const QualityReports: React.FC = () => {
             <button type="button" className="qms-btn qms-btn-ghost" onClick={() => { setActiveCardId(''); setEditingMode(false); }}>
               <LayoutGrid size={16} aria-hidden="true" />كل التقارير
             </button>
-            <button type="button" className={editingMode ? 'qms-btn qms-btn-primary' : 'qms-btn qms-btn-ghost'} onClick={() => setEditingMode((current) => !current)}>
-              <Pencil size={16} aria-hidden="true" />{editingMode ? 'إنهاء التعديل' : 'تعديل التقرير'}
-            </button>
+            {!isInspectorReportCard ? (
+              <button type="button" className={editingMode ? 'qms-btn qms-btn-primary' : 'qms-btn qms-btn-ghost'} onClick={() => setEditingMode((current) => !current)}>
+                <Pencil size={16} aria-hidden="true" />{editingMode ? 'إنهاء التعديل' : 'تعديل التقرير'}
+              </button>
+            ) : null}
           </>
         ) : (
           <button type="button" className="qms-btn qms-btn-primary" onClick={() => setAddReportOpen(true)}>
@@ -461,8 +500,8 @@ export const QualityReports: React.FC = () => {
                     <small>{card.description}</small>
                   </span>
                   <span className="qms-report-card-meta">
-                    <b>{cardRecords.length}</b>
-                    <span>سجل</span>
+                    <b>{card.kind === 'inspectors' ? '—' : cardRecords.length}</b>
+                    <span>{card.kind === 'inspectors' ? 'افتح التقرير' : 'سجل'}</span>
                   </span>
                   <ArrowRight size={18} className="qms-report-card-arrow" aria-hidden="true" />
                 </button>
@@ -483,6 +522,100 @@ export const QualityReports: React.FC = () => {
             );
           })}
         </div>
+      ) : isInspectorReportCard ? (
+        <>
+          <section className="qms-card qms-inspector-report-toolbar" aria-label="تصفية تقرير أداء المراقبين">
+            <label>
+              <span className="qms-label">الفترة</span>
+              <select className="qms-input" value={inspectorDateMode} onChange={(event) => {
+                const nextMode = event.target.value as 'day' | 'month' | 'range';
+                setInspectorDateMode(nextMode);
+                if (nextMode === 'day') {
+                  setFrom(today);
+                  setTo(today);
+                } else if (nextMode === 'month') {
+                  const range = monthRange(inspectorMonth);
+                  setFrom(range.from);
+                  setTo(range.to);
+                }
+              }}>
+                <option value="day">يوم</option>
+                <option value="month">شهر</option>
+                <option value="range">فترة من إلى</option>
+              </select>
+            </label>
+            {inspectorDateMode === 'day' ? (
+              <label>
+                <span className="qms-label">اليوم</span>
+                <input className="qms-input" type="date" value={from} onChange={(event) => { setFrom(event.target.value); setTo(event.target.value); }} />
+              </label>
+            ) : null}
+            {inspectorDateMode === 'month' ? (
+              <label>
+                <span className="qms-label">الشهر</span>
+                <input className="qms-input" type="month" value={inspectorMonth} onChange={(event) => {
+                  const nextMonth = event.target.value;
+                  setInspectorMonth(nextMonth);
+                  if (nextMonth) {
+                    const range = monthRange(nextMonth);
+                    setFrom(range.from);
+                    setTo(range.to);
+                  }
+                }} />
+              </label>
+            ) : null}
+            {inspectorDateMode === 'range' ? (
+              <>
+                <label><span className="qms-label">من</span><input className="qms-input" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+                <label><span className="qms-label">إلى</span><input className="qms-input" type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+              </>
+            ) : null}
+            <div className="qms-inspector-report-range">{formatQualityRange(from, to)}</div>
+          </section>
+          {error ? <div className="qms-card qms-error">{error}</div> : null}
+          <section className="qms-card qms-report-sheet" aria-label="نتائج أداء المراقبين">
+            <header className="qms-report-sheet-header">
+              <div><span>تقرير الجودة</span><h2>أداء المراقبين</h2></div>
+              <div><span>الفترة المحددة</span><strong>{formatQualityRange(from, to)}</strong></div>
+            </header>
+            <div className="qms-report-sheet-kpis">
+              <div><span>المراقبون</span><strong>{records.length}</strong></div>
+              <div><span>إجمالي السحبات</span><strong>{records.reduce((sum, record) => sum + Number(record.cells.pulls || 0), 0)}</strong></div>
+              <div><span>إجمالي العينات</span><strong>{records.reduce((sum, record) => sum + Number(record.cells.samples || 0), 0)}</strong></div>
+              <div><span>إجمالي العيوب</span><strong>{records.reduce((sum, record) => sum + Number(record.cells.defects || 0), 0)}</strong></div>
+            </div>
+            <div className="qms-row qms-report-actions qms-inspector-report-export">
+              {can('quality.reports.export') ? (
+                <>
+                  <button type="button" className="qms-btn qms-btn-primary" disabled={records.length === 0 || Boolean(error)} onClick={() => {
+                    const sheet = XLSX.utils.json_to_sheet(records.map((record) => Object.fromEntries(visibleColumns.map((column) => [column.label, record.cells[column.id] ?? '']))));
+                    const book = XLSX.utils.book_new();
+                    XLSX.utils.book_append_sheet(book, sheet, 'أداء المراقبين');
+                    saveAs(new Blob([XLSX.write(book, { bookType: 'xlsx', type: 'array' })]), `quality-inspectors-${from}-${to}.xlsx`);
+                  }}>تصدير Excel</button>
+                  <button type="button" className="qms-btn qms-btn-ghost" disabled={records.length === 0 || Boolean(error)} onClick={() => {
+                    const header = visibleColumns.map((column) => csvCell(column.label)).join(',');
+                    const body = records.map((record) => visibleColumns.map((column) => csvCell(record.cells[column.id] ?? '')).join(','));
+                    saveAs(new Blob([`\uFEFF${[header, ...body].join('\n')}`], { type: 'text/csv;charset=utf-8' }), `quality-inspectors-${from}-${to}.csv`);
+                  }}>تصدير CSV</button>
+                </>
+              ) : null}
+            </div>
+            <div className="qms-table-wrap qms-report-table-wrap">
+              <table className="qms-table qms-report-table qms-inspector-report-table">
+                <thead><tr>{visibleColumns.map((column) => <th key={column.id}>{column.label}</th>)}</tr></thead>
+                <tbody>
+                  {records.map((record, index) => (
+                    <tr key={`${String(record.cells.inspectorName)}-${index}`}>
+                      {visibleColumns.map((column) => <td key={column.id}>{record.cells[column.id] ?? '—'}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {records.length === 0 && !error ? <p className="qms-dashboard-empty">لا توجد سحبات مسجلة خلال الفترة المحددة.</p> : null}
+          </section>
+        </>
       ) : isAcceptanceBypassCard ? (
         <>
           <section className="qms-card qms-bypass-toolbar" aria-label="تصفية تقارير القبول بتجاوز">

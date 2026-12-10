@@ -1,4 +1,6 @@
-import { inspectorPerformanceRows, rejectionReasonRows } from './qualityAnalytics';
+import { rejectionReasonRows } from './qualityAnalytics';
+import { buildDailyInspectionSummary } from './dailyInspectionSummary';
+import type { QualityLinePull } from '../model';
 
 export type QualityReportKind = 'all' | 'daily' | 'product' | 'waiting' | 'rejected' | 'reasons' | 'inspectors';
 
@@ -117,12 +119,9 @@ export const QUALITY_REPORT_COLUMNS: Record<QualityReportKind, QualityReportColu
   ],
   inspectors: [
     { id: 'inspectorName', label: 'المراقب' },
-    { id: 'pallets', label: 'البالتات' },
-    { id: 'inspected', label: 'المفحوص' },
-    { id: 'rejected', label: 'المرفوض' },
-    { id: 'acceptedPallets', label: 'بلتات مقبولة' },
-    { id: 'rejectedPallets', label: 'بلتات مرفوضة' },
-    { id: 'rejectionRate', label: 'النسبة' },
+    { id: 'pulls', label: 'عدد السحبات' },
+    { id: 'samples', label: 'عدد العينات' },
+    { id: 'defects', label: 'عدد العيوب' },
   ],
 };
 
@@ -171,6 +170,17 @@ function palletCells(row: QualityReportPallet): Record<string, string | number> 
 function sumProduced(rows: QualityReportProduction[]): number | null {
   if (rows.length === 0) return null;
   return rows.reduce((sum, row) => sum + (Number(row.quantityProduced) || 0), 0);
+}
+
+export function qualityInspectorPerformanceRecords(linePulls: QualityLinePull[]): QualityReportRecord[] {
+  return buildDailyInspectionSummary(linePulls).byInspector.map((row) => ({
+    cells: {
+      inspectorName: row.name,
+      pulls: row.pulls,
+      samples: row.samples,
+      defects: row.defects,
+    },
+  }));
 }
 
 function dailyRecords(pallets: QualityReportPallet[], production: QualityReportProduction[]): QualityReportRecord[] {
@@ -245,6 +255,7 @@ export function qualityReportRecords(input: {
   kind: QualityReportKind;
   pallets: QualityReportPallet[];
   production: QualityReportProduction[];
+  linePulls?: QualityLinePull[];
 }): QualityReportRecord[] {
   if (input.kind === 'daily') return dailyRecords(input.pallets, input.production);
   if (input.kind === 'product') return productRecords(input.pallets, input.production);
@@ -260,17 +271,7 @@ export function qualityReportRecords(input: {
     }));
   }
   if (input.kind === 'inspectors') {
-    return inspectorPerformanceRows(input.pallets).map((row) => ({
-      cells: {
-        inspectorName: row.inspectorName,
-        pallets: row.pallets,
-        inspected: row.inspected,
-        rejected: row.rejected,
-        acceptedPallets: row.acceptedPallets,
-        rejectedPallets: row.rejectedPallets,
-        rejectionRate: row.rate == null ? '—' : `${row.rate}٪`,
-      },
-    }));
+    return qualityInspectorPerformanceRecords(input.linePulls || []);
   }
   return input.pallets.map((row) => ({ palletId: row.id, cells: palletCells(row) }));
 }

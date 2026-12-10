@@ -1733,9 +1733,35 @@
 .qms-bypass-edit-summary b {
   color: #334155;
 }
+.qms-inspector-report-toolbar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.qms-inspector-report-toolbar > label {
+  min-width: 0;
+}
+.qms-inspector-report-range {
+  align-self: center;
+  color: #64748b;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.qms-inspector-report-export {
+  padding: 0 12px 10px;
+}
+.qms-inspector-report-table td:not(:first-child) {
+  font-variant-numeric: tabular-nums;
+}
+.qms-inspector-report-table tbody td {
+  padding-block: 12px;
+}
 @media (max-width: 720px) {
   .qms-bypass-edit-grid { grid-template-columns: 1fr; }
   .qms-bypass-edit-grid label:nth-last-child(2),
   .qms-bypass-edit-grid label:last-child { grid-column: 1; }
   .qms-bypass-report-card dl { grid-template-columns: 1fr 1fr; }
+  .qms-inspector-report-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 }
