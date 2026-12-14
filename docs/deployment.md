@@ -106,3 +106,7 @@ npm run verify:firebase          # env + compose + rules deploy verification scr
 ## Rollback
 
 See [rollback.md](./rollback.md).
+
+## Automatic Firestore deploy (CI)
+
+`.github/workflows/deploy-firestore.yml` deploys `firestore.rules` and `firestore.indexes.json` on every push to `main` that touches them (after the emulator rules tests pass). This keeps the live rules/indexes in step with the Vercel frontend, which also ships from `main`. It needs the `FIREBASE_SERVICE_ACCOUNT` repository secret (service account with Firebase Rules Admin + Cloud Datastore Index Admin). It can also be run by hand from the Actions tab.
