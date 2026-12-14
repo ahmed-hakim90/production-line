@@ -41,11 +41,52 @@ if (vercelEnv !== 'production' && !process.argv.includes('--force')) {
   process.exit(0);
 }
 
-const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
-if (!raw) {
-  console.warn('[firestore-deploy] WARNING: FIREBASE_SERVICE_ACCOUNT is not set; Firestore rules/indexes were NOT deployed.');
+// Reuse whichever service-account variable the Vercel project already has.
+const JSON_VARS = [
+  'FIREBASE_SERVICE_ACCOUNT',
+  'FIREBASE_SERVICE_ACCOUNT_KEY',
+  'FIREBASE_ADMIN_SERVICE_ACCOUNT',
+  'FIREBASE_ADMIN_CREDENTIALS',
+  'GOOGLE_APPLICATION_CREDENTIALS_JSON',
+  'GOOGLE_SERVICE_ACCOUNT_KEY',
+  'GOOGLE_CREDENTIALS',
+  'SERVICE_ACCOUNT_KEY',
+];
+
+function findServiceAccount() {
+  for (const name of JSON_VARS) {
+    if (process.env[name]) return { name, raw: process.env[name] };
+  }
+  // Split-form admin credentials (FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY).
+  const pairs = [
+    ['FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY'],
+    ['FIREBASE_ADMIN_CLIENT_EMAIL', 'FIREBASE_ADMIN_PRIVATE_KEY'],
+  ];
+  for (const [emailVar, keyVar] of pairs) {
+    const email = process.env[emailVar];
+    const key = process.env[keyVar];
+    if (email && key) {
+      return {
+        name: `${emailVar}+${keyVar}`,
+        raw: JSON.stringify({
+          type: 'service_account',
+          project_id: process.env.FIREBASE_PROJECT_ID || process.env.FIREBASE_ADMIN_PROJECT_ID || undefined,
+          client_email: email,
+          private_key: key.replace(/\\n/g, '\n'),
+        }),
+      };
+    }
+  }
+  return null;
+}
+
+const found = findServiceAccount();
+if (!found) {
+  console.warn(`[firestore-deploy] WARNING: no service account variable found (looked for ${JSON_VARS.join(', ')}, FIREBASE_CLIENT_EMAIL+FIREBASE_PRIVATE_KEY); Firestore rules/indexes were NOT deployed.`);
   process.exit(0);
 }
+const raw = found.raw;
+console.log(`[firestore-deploy] using credentials from ${found.name}`);
 
 const projectId = process.env.FIREBASE_PROJECT_ID
   || JSON.parse(readFileSync(join(ROOT, '.firebaserc'), 'utf8')).projects.default;
