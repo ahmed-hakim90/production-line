@@ -106,3 +106,9 @@ npm run verify:firebase          # env + compose + rules deploy verification scr
 ## Rollback
 
 See [rollback.md](./rollback.md).
+
+## Automatic Firestore deploy (Vercel)
+
+Every Vercel **production** build (push to `main`) runs `scripts/vercel-deploy-firestore.mjs` before `vite build`. It composes `firestore.rules` and runs `firebase deploy --only firestore:rules,firestore:indexes`, so the live rules/indexes always match the frontend that ships. If the deploy fails, the build fails and the previous frontend stays live. Preview builds skip it.
+
+Credentials: the script reuses an existing Vercel variable if present (`FIREBASE_SERVICE_ACCOUNT`, `FIREBASE_SERVICE_ACCOUNT_KEY`, `FIREBASE_ADMIN_SERVICE_ACCOUNT`, `FIREBASE_ADMIN_CREDENTIALS`, `GOOGLE_APPLICATION_CREDENTIALS_JSON`, `GOOGLE_SERVICE_ACCOUNT_KEY`, `GOOGLE_CREDENTIALS`, `SERVICE_ACCOUNT_KEY`, or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`). Otherwise add `FIREBASE_SERVICE_ACCOUNT` (Production only) with the JSON key (raw or base64) of a service account that has **Firebase Rules Admin** + **Cloud Datastore Index Admin**. Without it the build only prints a warning and skips the deploy. Index deploys are additive (no `--force`).
