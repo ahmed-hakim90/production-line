@@ -2538,6 +2538,28 @@
       allow delete: if pl_qualityRead() && pl_qualityCanDelete();
     }
 
+    // Acceptance-bypass reports (تقرير قبول بتجاوز) on the quality reports screen.
+    // Writers mirror qualityAcceptanceBypassService.save: reports.export (or legacy print), records.delete, or approve.
+    function pl_qualityCanWriteBypassReport() {
+      return pl_isSuperAdmin()
+        || pl_hasErpPermission('quality.reports.export')
+        || pl_hasErpPermission('quality.print')
+        || pl_hasErpPermission('quality.approve')
+        || pl_qualityCanDelete();
+    }
+
+    match /quality_acceptance_bypass_reports/{docId} {
+      allow read: if pl_qualityRead();
+      allow create: if pl_qualityCreate() && pl_qualityCanWriteBypassReport()
+        && request.resource.data.from is string
+        && request.resource.data.to is string
+        && request.resource.data.productName is string
+        && request.resource.data.productName.size() > 0;
+      allow update: if (pl_sameTenantOrLegacyUpdate() || pl_superAdminTenantScopedUpdateOk()) && pl_qualityCanWriteBypassReport()
+        && request.resource.data.tenantId == resource.data.tenantId;
+      allow delete: if pl_qualityRead() && pl_qualityCanDelete();
+    }
+
     match /quality_scrap_reasons/{docId} {
       allow read: if pl_qualityRead();
       allow create: if pl_qualityCreate() && pl_qualityCanScrap()

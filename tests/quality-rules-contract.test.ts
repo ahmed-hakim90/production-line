@@ -17,6 +17,7 @@ assert.match(rules, /match \/quality_scrap_reasons\/\{docId\}/);
 assert.match(rules, /match \/quality_scrap_responsibles\/\{docId\}/);
 assert.match(rules, /match \/quality_second_sort_reasons\/\{docId\}/);
 assert.match(rules, /match \/quality_second_sort_returns\/\{docId\}/);
+assert.match(rules, /match \/quality_acceptance_bypass_reports\/\{docId\}/);
 assert.match(rules, /match \/quality_carton_receipts\/\{docId\}/);
 assert.match(rules, /match \/quality_plastic_receipts\/\{docId\}/);
 assert.match(rules, /match \/quality_injection_machines\/\{docId\}/);
