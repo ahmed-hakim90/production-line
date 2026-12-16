@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { ButtonShortcutManager } from '@/components/ButtonShortcutManager';
 import { SidebarProvider, useSidebar } from './useSidebar';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -196,6 +197,7 @@ const AppLayoutInner: React.FC<AppLayoutProps> = ({
           ) : (
             <MobileBottomBar onMoreClick={() => setSidebarOpen(true)} />
           )}
+          <ButtonShortcutManager />
         </PageBackProvider>
       </div>
     </div>

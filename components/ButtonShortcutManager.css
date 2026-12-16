@@ -1,0 +1,104 @@
+button[data-app-shortcut]::after {
+  display: inline-flex;
+  min-height: 16px;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: 5px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: #f8fafc;
+  padding: 1px 5px;
+  color: #475569;
+  content: attr(data-app-shortcut);
+  direction: ltr;
+  font: 700 9px/1.2 "Segoe UI", Tahoma, sans-serif;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+  pointer-events: none;
+}
+
+.app-button-shortcut-menu {
+  position: fixed;
+  z-index: 2147483000;
+  display: grid;
+  min-width: 220px;
+  gap: 3px;
+  border: 1px solid #cbd5e1;
+  border-radius: 11px;
+  background: #fff;
+  padding: 6px;
+  box-shadow: 0 12px 32px rgb(15 23 42 / 20%);
+  direction: rtl;
+}
+
+.app-button-shortcut-menu button {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  padding: 8px 10px;
+  color: #1e293b;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: right;
+  cursor: pointer;
+}
+
+.app-button-shortcut-menu button:hover,
+.app-button-shortcut-menu button:focus-visible {
+  outline: none;
+  background: #f1f5f9;
+}
+
+.app-button-shortcut-menu kbd {
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: #f8fafc;
+  padding: 3px 6px;
+  color: #475569;
+  font: 700 0.68rem/1.2 "Segoe UI", Tahoma, sans-serif;
+  white-space: nowrap;
+}
+
+.app-button-shortcut-backdrop {
+  position: fixed;
+  z-index: 2147483001;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(15 23 42 / 35%);
+  padding: 16px;
+}
+
+.app-button-shortcut-dialog {
+  width: min(100%, 430px);
+  border: 1px solid #cbd5e1;
+  border-radius: 14px;
+  background: #fff;
+  padding: 22px;
+  color: #1e293b;
+  box-shadow: 0 24px 64px rgb(15 23 42 / 25%);
+  direction: rtl;
+  text-align: right;
+}
+
+.app-button-shortcut-dialog:focus { outline: none; }
+.app-button-shortcut-dialog h2 { margin: 0; color: #0f172a; font-size: 1.05rem; font-weight: 800; }
+.app-button-shortcut-target { margin: 7px 0 14px; color: #475569; font-size: 0.82rem; font-weight: 700; }
+.app-button-shortcut-hint { display: grid; min-height: 54px; place-items: center; border: 1px dashed #94a3b8; border-radius: 9px; background: #f8fafc; padding: 10px; color: #0f172a; font-size: 0.9rem; font-weight: 800; text-align: center; }
+.app-button-shortcut-error { margin: 10px 0 0; color: #b91c1c; font-size: 0.8rem; font-weight: 700; }
+.app-button-shortcut-help { margin: 12px 0; color: #64748b; font-size: 0.74rem; line-height: 1.6; }
+.app-button-shortcut-cancel { min-height: 40px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; padding: 7px 14px; color: #334155; font: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+.app-button-shortcut-cancel:hover { background: #f8fafc; }
+
+@media (prefers-reduced-motion: reduce) {
+  .app-button-shortcut-menu,
+  .app-button-shortcut-dialog {
+    transition: none;
+  }
+}

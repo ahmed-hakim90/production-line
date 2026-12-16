@@ -330,6 +330,10 @@ export const QualityScrapPrint = forwardRef<HTMLDivElement, {
       scope={`${qualitySectorLabel(sector)} - ${formatQualityDate(from)}${from === to ? '' : ` إلى ${formatQualityDate(to)}`}`}
       printSettings={printSettings}
       meta={from === to ? [{ label: 'التاريخ', value: formatQualityDate(from) }] : []}
+      kpis={[
+        { label: 'عدد السجلات', value: formatQualityCount(rows.length) },
+        { label: 'إجمالي الهالك', value: formatQualityCount(rows.reduce((sum, row) => sum + row.quantity, 0)) },
+      ]}
     >
       {rows.length === 0 ? <EmptyPrint /> : (
         <FactoryPrintTable
