@@ -148,6 +148,7 @@ export interface ScrapPrintRow {
   reportDate: string;
   lineName: string;
   productName: string;
+  partName?: string;
   reasonLabel: string;
   reasonCode: string;
   responsibleName?: string;

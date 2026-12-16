@@ -57,6 +57,7 @@ export const QualityScrap: React.FC = () => {
   const [reportDate, setReportDate] = useState(today);
   const [lineId, setLineId] = useState('');
   const [productId, setProductId] = useState('');
+  const [partName, setPartName] = useState('');
   const [reasonId, setReasonId] = useState('');
   const [responsibleName, setResponsibleName] = useState('');
   const [quantity, setQuantity] = useState('');
@@ -150,6 +151,7 @@ export const QualityScrap: React.FC = () => {
     setEditingId('');
     setLineId('');
     setProductId('');
+    setPartName('');
     setReasonId('');
     setResponsibleName('');
     setQuantity('');
@@ -162,6 +164,7 @@ export const QualityScrap: React.FC = () => {
     setReportDate(row.reportDate);
     setLineId(row.lineId);
     setProductId(row.productId || '');
+    setPartName(row.partName || '');
     setReasonId(row.reasonId || reasons.find((reason) => reason.name === row.reasonLabel)?.id || '');
     setResponsibleName(
       responsibles.find((responsible) => responsible.name === row.responsibleName)?.id
@@ -195,6 +198,7 @@ export const QualityScrap: React.FC = () => {
         lineName: line.name,
         productId: product.id || '',
         productName: product.name,
+        partName: partName.trim(),
         sector,
         quantity: parsedQuantity,
         reasonId: reason.id,
@@ -285,6 +289,7 @@ export const QualityScrap: React.FC = () => {
             reportDate: row.reportDate,
             lineName: row.lineName,
             productName: row.productName,
+            partName: row.partName || '',
             reasonLabel: scrapReason(row),
             reasonCode: '',
             responsibleName: row.responsibleName || '',
@@ -376,6 +381,10 @@ export const QualityScrap: React.FC = () => {
           placeholder="اختر المنتج"
           options={masters.products.map((product) => ({ value: product.id || '', label: product.code ? `${product.name} (${product.code})` : product.name }))}
         />
+        <label>
+          <span className="qms-label">اسم القطعة <small>(اختياري)</small></span>
+          <input className="qms-input" type="text" maxLength={150} value={partName} onChange={(event) => setPartName(event.target.value)} placeholder="اكتب اسم القطعة" />
+        </label>
         <MasterSelect
           label="سبب الهالك"
           value={reasonId}
@@ -442,6 +451,7 @@ export const QualityScrap: React.FC = () => {
                 </th>
                 <th>الخط</th>
                 <th>المنتج</th>
+                <th>اسم القطعة</th>
                 <th>سبب الهالك</th>
                 <th>مسبب الهالك</th>
                 <th>عدد الهالك</th>
@@ -459,6 +469,7 @@ export const QualityScrap: React.FC = () => {
                   </td>
                   <td>{row.lineName}</td>
                   <td>{row.productName}</td>
+                  <td>{row.partName || '—'}</td>
                   <td>{scrapReason(row)}</td>
                   <td>{row.responsibleName || '—'}</td>
                   <td>{row.quantity.toLocaleString('ar-EG')}</td>

@@ -254,6 +254,7 @@ export interface QualityScrapReport {
   lineName: string;
   productId?: string;
   productName: string;
+  partName?: string;
   sector: QualitySector;
   quantity: number;
   reasonId?: string;

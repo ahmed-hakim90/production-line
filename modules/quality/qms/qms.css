@@ -846,7 +846,7 @@
 .qms-scrap-toolbar > .qms-btn { min-height: 42px; }
 .qms-scrap-period-toggle { display: flex; flex-wrap: wrap; gap: 6px; }
 .qms-scrap-period-toggle .qms-btn { flex: 1; min-height: 42px; padding-inline: 9px; }
-.qms-scrap-form { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) auto; gap: 12px; align-items: end; margin-bottom: 12px; }
+.qms-scrap-form { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) auto; gap: 12px; align-items: end; margin-bottom: 12px; }
 .qms-scrap-form > label, .qms-scrap-form > .qms-master-select { min-width: 0; }
 .qms-scrap-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .qms-scrap-form-actions .qms-btn { min-height: 42px; }

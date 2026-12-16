@@ -47,6 +47,8 @@ export const qualityScrapService = {
     const responsibleName = (input.responsibleName || '').trim();
     if (input.reportType === 'manual' && !responsibleName) throw new Error('مسبب الهالك مطلوب.');
     if (responsibleName.length > 150) throw new Error('مسبب الهالك أطول من المسموح.');
+    const partName = (input.partName || '').trim();
+    if (partName.length > 150) throw new Error('اسم القطعة أطول من المسموح.');
     if (!input.sector) throw new Error('اختر قسم الجودة.');
     const productionSupervisorName = input.productionSupervisorName.trim();
     const qualitySupervisorName = input.qualitySupervisorName.trim();
@@ -62,6 +64,7 @@ export const qualityScrapService = {
       lineName: input.lineName,
       productId: input.productId || null,
       productName: input.productName,
+      partName: partName || null,
       sector: input.sector,
       quantity,
       reasonId: input.reportType === 'hourly' ? null : (input.reasonId || null),
