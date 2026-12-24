@@ -69,11 +69,12 @@ function scrapReason(row: QualityScrapReport): string {
 }
 
 function rangeFor(
-  mode: 'month' | 'range',
+  mode: 'month' | 'range' | 'all',
   month: string,
   fromDate: string,
   toDate: string,
 ): { from: string; to: string } | null {
+  if (mode === 'all') return null;
   if (mode === 'month') return month ? monthBounds(month) : null;
   if (!fromDate || !toDate || fromDate > toDate) return null;
   return { from: fromDate, to: toDate };
@@ -253,15 +254,16 @@ export const QualityScrap: React.FC = () => {
   const printTemplate = useAppStore((state) => state.systemSettings.printTemplate);
   const { printDocument } = usePrintEngine();
   const masters = useQualityMasters();
-  const canPrintScrap = qualityRecordPrintAllowed(permissions, 'quality.scrap.view');
-  const canExportScrap = can('quality.reports.export');
-  const canDeleteScrap = can('quality.records.delete');
+  const canPrintScrap = can('quality.scrap.full')
+    || qualityRecordPrintAllowed(permissions, 'quality.scrap.view');
+  const canExportScrap = can('quality.reports.export') || can('quality.scrap.full');
+  const canDeleteScrap = can('quality.records.delete') || can('quality.scrap.full');
   const today = localDateIso();
   const [rows, setRows] = useState<QualityScrapReport[]>([]);
   const [reasons, setReasons] = useState<QualityNamedReason[]>([]);
   const [responsibles, setResponsibles] = useState<QualityNamedReason[]>([]);
   const [sector, setSector] = useState<QualitySector>('home');
-  const [periodMode, setPeriodMode] = useState<'month' | 'range'>('month');
+  const [periodMode, setPeriodMode] = useState<'month' | 'range' | 'all'>('month');
   const [month, setMonth] = useState(today.slice(0, 7));
   const [fromDate, setFromDate] = useState(`${today.slice(0, 7)}-01`);
   const [toDate, setToDate] = useState(today);
@@ -307,6 +309,12 @@ export const QualityScrap: React.FC = () => {
     .filter((row) => !productFilterId || (row.productId || row.productName) === productFilterId)
     .sort((left, right) => left.reportDate.localeCompare(right.reportDate) || left.lineName.localeCompare(right.lineName, 'ar')),
   [sectorRows, lineFilterId, productFilterId]);
+  const reportRange = useMemo(() => {
+    if (activeRange) return activeRange;
+    if (periodMode !== 'all' || visibleRows.length === 0) return null;
+    const dates = visibleRows.map((row) => row.reportDate).sort();
+    return { from: dates[0], to: dates[dates.length - 1] };
+  }, [activeRange, periodMode, visibleRows]);
   const analytics = useMemo(() => buildQualityScrapAnalytics(visibleRows), [visibleRows]);
   const mostFrequentReason = useMemo(() => [...analytics.reasons].sort(
     (left, right) => right.records - left.records || right.quantity - left.quantity || left.name.localeCompare(right.name, 'ar'),
@@ -327,10 +335,13 @@ export const QualityScrap: React.FC = () => {
   const allVisibleSelected = visibleRows.length > 0 && visibleRows.every((row) => selectedIds.includes(row.id));
 
   const reloadRows = async () => {
-    if (!activeRange) return;
     setLoading(true);
     try {
-      setRows(await qualityScrapService.listRange(activeRange.from, activeRange.to));
+      setRows(periodMode === 'all'
+        ? await qualityScrapService.listAll()
+        : activeRange
+          ? await qualityScrapService.listRange(activeRange.from, activeRange.to)
+          : []);
     } finally {
       setLoading(false);
     }
@@ -347,14 +358,16 @@ export const QualityScrap: React.FC = () => {
 
   useEffect(() => {
     setSelectedIds([]);
-    if (!activeRange) {
+    if (periodMode !== 'all' && !activeRange) {
       setRows([]);
       setLoading(false);
       return;
     }
     let active = true;
     setLoading(true);
-    void qualityScrapService.listRange(activeRange.from, activeRange.to)
+    void (periodMode === 'all'
+      ? qualityScrapService.listAll()
+      : qualityScrapService.listRange(activeRange!.from, activeRange!.to))
       .then((result) => { if (active) setRows(result); })
       .catch((error: unknown) => {
         if (active) {
@@ -415,7 +428,7 @@ export const QualityScrap: React.FC = () => {
     const savedLegacyResponsible = responsibleName === legacyResponsibleValue ? legacyResponsible : '';
     const chosenResponsibleName = responsible?.name || savedLegacyResponsible;
     const parsedQuantity = Number(quantity);
-    if (!line || !product || !reason || !chosenResponsibleName || !Number.isInteger(parsedQuantity) || parsedQuantity < 1) {
+    if (!line || !product || !reason || !chosenResponsibleName || !Number.isInteger(parsedQuantity) || parsedQuantity < 0) {
       toast.error('أكمل الخط والمنتج وسبب الهالك ومسببه والكمية الصحيحة.');
       return;
     }
@@ -523,13 +536,13 @@ export const QualityScrap: React.FC = () => {
       toast.error('تحتاج إلى صلاحية تصدير تقارير الجودة لتنزيل الملف.');
       return;
     }
-    if (!activeRange || scoped.length === 0) return;
+    if (!reportRange || scoped.length === 0) return;
 
     try {
       const workbook = XLSX.utils.book_new();
       const summaryRows: Array<Record<string, string | number>> = [
         { المؤشر: 'القسم', القيمة: sectorLabels[sector] },
-        { المؤشر: 'الفترة', القيمة: `${activeRange.from} إلى ${activeRange.to}` },
+        { المؤشر: 'الفترة', القيمة: periodMode === 'all' ? 'كل الفترات' : `${reportRange.from} إلى ${reportRange.to}` },
         { المؤشر: 'عدد السجلات', القيمة: analytics.recordCount },
         { المؤشر: 'إجمالي عدد الهالك', القيمة: analytics.totalQuantity },
         { المؤشر: 'أكثر سبب تكرارًا', القيمة: mostFrequentReason?.name || '—' },
@@ -574,7 +587,9 @@ export const QualityScrap: React.FC = () => {
         XLSX.utils.book_append_sheet(workbook, worksheet, name);
       });
       const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
-      const fileName = `تقرير-الهالك-${sector}-${activeRange.from}-${activeRange.to}.xlsx`;
+      const fileName = periodMode === 'all'
+        ? `تقرير-الهالك-${sector}-كل-الفترات.xlsx`
+        : `تقرير-الهالك-${sector}-${reportRange.from}-${reportRange.to}.xlsx`;
       saveAs(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fileName);
       toast.success('تم تنزيل تقرير الهالك بصيغة Excel.');
     } catch (error: unknown) {
@@ -588,11 +603,11 @@ export const QualityScrap: React.FC = () => {
       toast.error('تحتاج إلى صلاحية تصدير تقارير الجودة لتنزيل الملف.');
       return;
     }
-    if (!activeRange || scoped.length === 0 || pdfExportData) return;
+    if (!reportRange || scoped.length === 0 || pdfExportData) return;
 
     const exportData: ScrapPdfExportData = {
-      from: activeRange.from,
-      to: activeRange.to,
+      from: reportRange.from,
+      to: reportRange.to,
       sector,
       rows: scrapPrintRows(scoped),
     };
@@ -601,7 +616,10 @@ export const QualityScrap: React.FC = () => {
       await waitForExportPaint(80);
       const node = pdfExportRef.current;
       if (!node) throw new Error('تعذر تجهيز تقرير الهالك للتصدير.');
-      await exportToPDF(node, `تقرير-الهالك-${sector}-${activeRange.from}-${activeRange.to}`, {
+      const fileName = periodMode === 'all'
+        ? `تقرير-الهالك-${sector}-كل-الفترات`
+        : `تقرير-الهالك-${sector}-${reportRange.from}-${reportRange.to}`;
+      await exportToPDF(node, fileName, {
         paperSize: 'a4',
         orientation: 'landscape',
       });
@@ -619,20 +637,22 @@ export const QualityScrap: React.FC = () => {
       toast.error('تحتاج إلى صلاحية «طباعة مستندات الجودة» لطباعة التقرير.');
       return;
     }
-    if (scoped.length === 0 || !activeRange) return;
+    if (scoped.length === 0 || !reportRange) return;
     const portraitPrintSettings = {
       ...printTemplate,
       paperSize: 'a4' as const,
       orientation: 'portrait' as const,
     };
     printDocument({
-      documentTitle: `هالك-${sector}-${activeRange.from}-${activeRange.to}`,
+      documentTitle: periodMode === 'all'
+        ? `هالك-${sector}-كل-الفترات`
+        : `هالك-${sector}-${reportRange.from}-${reportRange.to}`,
       printSettings: portraitPrintSettings,
       render: (ref) => (
         <QualityScrapPrint
           ref={ref}
-          from={activeRange.from}
-          to={activeRange.to}
+          from={reportRange.from}
+          to={reportRange.to}
           sector={sector}
           printSettings={portraitPrintSettings}
           rows={scrapPrintRows(scoped)}
@@ -667,13 +687,14 @@ export const QualityScrap: React.FC = () => {
         <div className="qms-scrap-period-toggle" role="group" aria-label="فترة عرض سجلات الهالك">
           <button type="button" className={periodMode === 'month' ? 'qms-btn qms-btn-primary' : 'qms-btn qms-btn-ghost'} aria-pressed={periodMode === 'month'} onClick={() => setPeriodMode('month')}>شهر</button>
           <button type="button" className={periodMode === 'range' ? 'qms-btn qms-btn-primary' : 'qms-btn qms-btn-ghost'} aria-pressed={periodMode === 'range'} onClick={() => setPeriodMode('range')}>من يوم إلى يوم</button>
+          <button type="button" className={periodMode === 'all' ? 'qms-btn qms-btn-primary' : 'qms-btn qms-btn-ghost'} aria-pressed={periodMode === 'all'} onClick={() => setPeriodMode('all')}>كل السجلات</button>
         </div>
         {periodMode === 'month' ? (
           <label>
             <span className="qms-label">الشهر</span>
             <input className="qms-input" type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
           </label>
-        ) : (
+        ) : periodMode === 'range' ? (
           <>
             <label>
               <span className="qms-label">من يوم</span>
@@ -684,7 +705,7 @@ export const QualityScrap: React.FC = () => {
               <input className="qms-input" type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} />
             </label>
           </>
-        )}
+        ) : null}
         <label>
           <span className="qms-label">الخط المسجل له هالك</span>
           <select className="qms-input" value={lineFilterId} onChange={(event) => setLineFilterId(event.target.value)} disabled={loading || lineFilterOptions.length === 0}>
@@ -716,7 +737,7 @@ export const QualityScrap: React.FC = () => {
           </>
         ) : null}
       </div>
-      {!activeRange ? <p className="qms-scrap-filter-error" role="alert">اختر الشهر أو نطاقاً صحيحاً من يوم إلى يوم.</p> : null}
+      {periodMode !== 'all' && !activeRange ? <p className="qms-scrap-filter-error" role="alert">اختر الشهر أو نطاقاً صحيحاً من يوم إلى يوم.</p> : null}
 
       <section className="qms-scrap-analytics" aria-label="ملخص وتحليل الهالك">
         <h2 className="qms-title qms-scrap-analytics-title">ملخص الهالك</h2>
@@ -814,7 +835,7 @@ export const QualityScrap: React.FC = () => {
         />
         <label>
           <span className="qms-label">عدد الهالك</span>
-          <input className="qms-input" type="number" min={1} step={1} value={quantity} onChange={(event) => setQuantity(event.target.value)} required placeholder="0" />
+          <input className="qms-input" type="number" min={0} step={1} value={quantity} onChange={(event) => setQuantity(event.target.value)} required placeholder="0" />
         </label>
         <label>
           <span className="qms-label">تاريخ تسجيل الهالك</span>
@@ -846,7 +867,7 @@ export const QualityScrap: React.FC = () => {
           >
             <span>
               <strong>السجلات المسجلة ({formatAnalyticsNumber(visibleRows.length)})</strong>
-              <small>{sectorLabels[sector]} — {activeRange ? `${activeRange.from} إلى ${activeRange.to}` : 'نطاق غير محدد'}</small>
+              <small>{sectorLabels[sector]} — {periodMode === 'all' ? 'كل الفترات' : activeRange ? `${activeRange.from} إلى ${activeRange.to}` : 'نطاق غير محدد'}</small>
             </span>
             <span className="qms-scrap-disclosure-icon"><ChevronDown size={17} aria-hidden="true" /></span>
           </button>

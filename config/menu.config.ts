@@ -632,6 +632,14 @@ export const MENU_CONFIG: MenuGroup[] = [
     ],
   },
   {
+    key: 'scrap',
+    label: 'الهالك',
+    icon: 'delete_sweep',
+    children: [
+      { key: 'quality-scrap', label: 'سجلات الهالك', icon: 'delete_sweep', path: '/quality/scrap', permission: 'quality.scrap.view' },
+    ],
+  },
+  {
     key: 'quality',
     label: 'الجودة',
     icon: 'verified',
@@ -643,7 +651,6 @@ export const MENU_CONFIG: MenuGroup[] = [
       { key: 'quality-reports', label: 'تقارير الجودة', icon: 'print', path: '/quality/reports', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
       { key: 'quality-production-link', label: 'ربط الإنتاج والجودة', icon: 'compare_arrows', path: '/quality/production-link', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
       { key: 'quality-settings', label: 'إعدادات الجودة', icon: 'tune', path: '/quality/settings', permission: 'quality.settings.view', sectionLabel: 'جودة الخطوط' },
-      { key: 'quality-scrap', label: 'الهالك', icon: 'delete_sweep', path: '/quality/scrap', permission: 'quality.scrap.view', sectionLabel: 'جودة الهالك' },
       { key: 'quality-second-sort', label: 'الفرز الثاني', icon: 'fact_check', path: '/quality/second-sort', permission: 'quality.secondSort.view', sectionLabel: 'جودة الهالك' },
       { key: 'quality-second-sort-returns', label: 'إرجاع الفرز الثاني', icon: 'swap_horiz', path: '/quality/second-sort-returns', permission: 'quality.secondSort.view', sectionLabel: 'جودة الهالك' },
       { key: 'quality-cartons', label: 'وارد الكراتين', icon: 'inventory', path: '/quality/incoming/cartons', permission: 'quality.incoming.view', sectionLabel: 'جودة الوارد' },

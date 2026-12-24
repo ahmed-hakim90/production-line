@@ -2200,7 +2200,6 @@ service cloud.firestore {
             || pl_rolePermTrue(p, 'quality.reports.view')
             || pl_rolePermTrue(p, 'quality.pallets.view')
             || pl_rolePermTrue(p, 'quality.samples.view')
-            || pl_rolePermTrue(p, 'quality.scrap.view')
             || pl_rolePermTrue(p, 'quality.secondSort.view')
             || pl_rolePermTrue(p, 'quality.incoming.view')
             || pl_rolePermTrue(p, 'quality.settings.view')
@@ -2402,8 +2401,15 @@ service cloud.firestore {
 
     function pl_qualityCanScrap() {
       return pl_isSuperAdmin()
+        || pl_hasErpPermission('quality.scrap.full')
         || pl_hasErpPermission('quality.scrap.manage')
         || pl_hasErpPermission('quality.inspect');
+    }
+
+    function pl_qualityScrapRead() {
+      return pl_qualityCanRead()
+        || pl_hasErpPermission('quality.scrap.view')
+        || pl_hasErpPermission('quality.scrap.full');
     }
 
     function pl_injectionCanRead() {
@@ -2456,6 +2462,10 @@ service cloud.firestore {
       return pl_isSuperAdmin()
         || pl_hasErpPermission('quality.records.delete')
         || pl_hasErpPermission('quality.settings.manage');
+    }
+
+    function pl_qualityCanDeleteScrap() {
+      return pl_qualityCanDelete() || pl_hasErpPermission('quality.scrap.full');
     }
 
     // Explicit false on quality.defects.record denies the write.
@@ -2736,10 +2746,10 @@ service cloud.firestore {
     }
 
     match /quality_scrap_reports/{docId} {
-      allow read: if pl_qualityRead();
+      allow read: if pl_qualityScrapRead() && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
       allow create: if pl_qualityCreate() && pl_qualityCanScrap();
       allow update: if (pl_sameTenantOrLegacyUpdate() || pl_superAdminTenantScopedUpdateOk()) && pl_qualityCanScrap();
-      allow delete: if pl_qualityRead() && pl_qualityCanDelete();
+      allow delete: if pl_qualityScrapRead() && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin()) && pl_qualityCanDeleteScrap();
     }
 
     // Acceptance-bypass reports (تقرير قبول بتجاوز) on the quality reports screen.
@@ -2765,7 +2775,7 @@ service cloud.firestore {
     }
 
     match /quality_scrap_reasons/{docId} {
-      allow read: if pl_qualityRead();
+      allow read: if pl_qualityScrapRead() && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
       allow create: if pl_qualityCreate() && pl_qualityCanScrap()
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
@@ -2781,11 +2791,11 @@ service cloud.firestore {
         && request.resource.data.nameKey.size() > 0
         && request.resource.data.nameKey.size() <= 120
         && request.resource.data.tenantId == resource.data.tenantId;
-      allow delete: if pl_qualityRead() && pl_qualityCanScrap();
+      allow delete: if pl_qualityScrapRead() && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin()) && pl_qualityCanScrap();
     }
 
     match /quality_scrap_responsibles/{docId} {
-      allow read: if pl_qualityRead();
+      allow read: if pl_qualityScrapRead() && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
       allow create: if pl_qualityCreate() && pl_qualityCanScrap()
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
@@ -2801,7 +2811,7 @@ service cloud.firestore {
         && request.resource.data.nameKey.size() > 0
         && request.resource.data.nameKey.size() <= 120
         && request.resource.data.tenantId == resource.data.tenantId;
-      allow delete: if pl_qualityRead() && pl_qualityCanScrap();
+      allow delete: if pl_qualityScrapRead() && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin()) && pl_qualityCanScrap();
     }
 
     match /quality_second_sort_reports/{docId} {

@@ -14,7 +14,7 @@ const sections = [
   },
   {
     title: 'جودة الهالك',
-    description: 'متابعة الهالك والفرز الثاني وحالات الإرجاع.',
+    description: 'متابعة الفرز الثاني وحالات الإرجاع.',
     icon: Recycle,
   },
   {

@@ -55,6 +55,7 @@ const qualityKeys = [
   'quality.records.reopen',
   'quality.scrap.view',
   'quality.scrap.manage',
+  'quality.scrap.full',
   'quality.secondSort.view',
   'quality.secondSort.manage',
   'quality.incoming.view',
@@ -71,6 +72,12 @@ const qualityKeys = [
   'quality.records.delete',
 ] as const;
 for (const key of qualityKeys) assert.equal(ALL_PERMISSIONS.includes(key), true, key);
+const fullScrapPermissions = { 'quality.scrap.full': true, 'quality.scrap.view': false, 'quality.scrap.manage': false };
+assert.equal(checkPermission(fullScrapPermissions, 'quality.scrap.view'), true);
+assert.equal(checkPermission(fullScrapPermissions, 'quality.scrap.manage'), true);
+assert.equal(checkPermission(fullScrapPermissions, 'quality.records.delete'), false);
+assert.equal(checkPermission(fullScrapPermissions, 'quality.reports.export'), false);
+assert.equal(checkPermission(fullScrapPermissions, 'quality.print'), false);
 
 assert.equal(staffAssignmentDocId('tenant-a', 'emp-1'), 'tenant-a__emp-1');
 const active = assignment();

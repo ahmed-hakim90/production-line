@@ -87,7 +87,7 @@ export type Permission =
   | 'quality.samples.view' | 'quality.samples.inspect'
   | 'quality.defects.record'
   | 'quality.records.reopen' | 'quality.records.delete'
-  | 'quality.scrap.view' | 'quality.scrap.manage'
+  | 'quality.scrap.view' | 'quality.scrap.manage' | 'quality.scrap.full'
   | 'quality.secondSort.view' | 'quality.secondSort.manage'
   | 'quality.incoming.view' | 'quality.incoming.manage'
   | 'injection.view' | 'injection.settings.manage'
@@ -315,8 +315,6 @@ const PERMISSION_GROUPS_RAW: PermissionGroup[] = [
       { key: 'quality.defects.record', label: 'تسجيل العيوب' },
       { key: 'quality.records.reopen', label: 'إعادة فتح سجل جودة مغلق' },
       { key: 'quality.records.delete', label: 'حذف سجل جودة' },
-      { key: 'quality.scrap.view', label: 'عرض الهالك' },
-      { key: 'quality.scrap.manage', label: 'تسجيل الهالك' },
       { key: 'quality.secondSort.view', label: 'عرض تسليم الفرز الثاني' },
       { key: 'quality.secondSort.manage', label: 'إدارة تسليم الفرز الثاني' },
       { key: 'quality.incoming.view', label: 'عرض وارد الكراتين والبلاستيك ومتابعة الحقن' },
@@ -330,6 +328,15 @@ const PERMISSION_GROUPS_RAW: PermissionGroup[] = [
       { key: 'quality.settings.manage', label: 'إدارة إعدادات ومعايير الفحص' },
       { key: 'quality.workers.view', label: 'عرض دليل موظفي الجودة' },
       { key: 'quality.workers.manage', label: 'إدارة تعيينات موظفي الجودة' },
+    ],
+  },
+  {
+    key: 'scrap',
+    label: 'قسم الهالك',
+    permissions: [
+      { key: 'quality.scrap.view', label: 'عرض قسم الهالك' },
+      { key: 'quality.scrap.manage', label: 'إضافة وتعديل سجلات الهالك' },
+      { key: 'quality.scrap.full', label: 'صلاحيات كاملة على قسم الهالك' },
     ],
   },
   {
@@ -507,6 +514,7 @@ const PERMISSION_GROUP_ORDER: string[] = [
   'inventory',
   // Quality
   'quality',
+  'scrap',
   'injection',
   // HR
   'hr',
@@ -545,6 +553,13 @@ export function checkPermission(
   permissions: Record<string, boolean>,
   permission: Permission,
 ): boolean {
+  if (
+    permissions['quality.scrap.full'] === true
+    && (permission === 'quality.scrap.view' || permission === 'quality.scrap.manage')
+  ) {
+    return true;
+  }
+
   const explicit = permissions[permission];
   if (explicit !== undefined) return explicit === true;
 

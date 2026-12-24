@@ -55,6 +55,14 @@ await set('roles', 'tenantA-viewer', {
   tenantId: 'tenantA',
   permissions: { 'quality.pallets.view': true },
 });
+await set('roles', 'tenantA-scrap-full', {
+  tenantId: 'tenantA',
+  permissions: { 'quality.scrap.full': true },
+});
+await set('roles', 'tenantA-scrap-viewer', {
+  tenantId: 'tenantA',
+  permissions: { 'quality.scrap.view': true },
+});
 await set('roles', 'tenantA-incoming-viewer', {
   tenantId: 'tenantA',
   permissions: { 'quality.incoming.view': true },
@@ -133,6 +141,8 @@ await user('qualitySupervisor', 'tenantA', 'tenantA-supervisor');
 await user('qualityLegacy', 'tenantA', 'tenantA-legacy-inspect');
 await user('qualityNoDefects', 'tenantA', 'tenantA-no-defects');
 await user('qualityViewer', 'tenantA', 'tenantA-viewer');
+await user('qualityScrapFull', 'tenantA', 'tenantA-scrap-full');
+await user('qualityScrapViewer', 'tenantA', 'tenantA-scrap-viewer');
 await user('qualityIncomingViewer', 'tenantA', 'tenantA-incoming-viewer');
 await user('qualityIncomingManager', 'tenantA', 'tenantA-incoming-manager');
 await user('injectionViewer', 'tenantA', 'tenantA-injection-viewer');
@@ -190,6 +200,21 @@ await set('quality_pallets', 'historical', {
   inspectionStatus: 'تم الفحص',
   palletDecision: 'مرفوض',
 });
+await set('quality_scrap_reports', 'scrap-existing', {
+  tenantId: 'tenantA',
+  reportDate: '2026-12-24',
+  quantity: 3,
+});
+await set('quality_scrap_reasons', 'scrap-reason-existing', {
+  tenantId: 'tenantA',
+  name: 'خدش',
+  nameKey: 'خدش',
+});
+await set('quality_scrap_responsibles', 'scrap-responsible-existing', {
+  tenantId: 'tenantA',
+  name: 'مشغل',
+  nameKey: 'مشغل',
+});
 await seedDb.collection('quality_pallets').doc('historical').collection('defects').doc('scratch').set({
   tenantId: 'tenantA',
   reasonId: 'scratch',
@@ -219,6 +244,8 @@ const inspector = db('qualityInspector');
 const legacy = db('qualityLegacy');
 const noDefects = db('qualityNoDefects');
 const viewer = db('qualityViewer');
+const scrapFull = db('qualityScrapFull');
+const scrapViewer = db('qualityScrapViewer');
 const incomingViewer = db('qualityIncomingViewer');
 const incomingManager = db('qualityIncomingManager');
 const injectionViewer = db('injectionViewer');
@@ -260,6 +287,36 @@ await assertFails(inspector.collection('quality_pallets').doc('new-b').set(waiti
 await assertFails(viewer.collection('quality_pallets').doc('viewer-write').set(waitingPallet('tenantA')));
 await assertSucceeds(inspector.collection('quality_pallets').doc('historical').get());
 await assertFails(other.collection('quality_pallets').doc('historical').get());
+await assertSucceeds(scrapFull.collection('quality_scrap_reports').where('tenantId', '==', 'tenantA').get());
+await assertSucceeds(scrapViewer.collection('quality_scrap_reports').doc('scrap-existing').get());
+await assertFails(scrapFull.collection('quality_pallets').doc('historical').get());
+await assertFails(scrapViewer.collection('quality_pallets').doc('historical').get());
+await assertSucceeds(scrapFull.collection('quality_scrap_reports').doc('scrap-created').set({
+  tenantId: 'tenantA',
+  reportDate: '2026-12-24',
+  quantity: 1,
+}));
+await assertSucceeds(scrapFull.collection('quality_scrap_reports').doc('scrap-created').update({ quantity: 2 }));
+await assertSucceeds(scrapFull.collection('quality_scrap_reports').doc('scrap-created').delete());
+await assertSucceeds(scrapFull.collection('quality_scrap_reasons').doc('scrap-reason-new').set({
+  tenantId: 'tenantA',
+  name: 'كسر',
+  nameKey: 'كسر',
+}));
+await assertSucceeds(scrapFull.collection('quality_scrap_reasons').doc('scrap-reason-new').update({ name: 'كسر جديد', nameKey: 'كسر جديد' }));
+await assertSucceeds(scrapFull.collection('quality_scrap_reasons').doc('scrap-reason-new').delete());
+await assertSucceeds(scrapFull.collection('quality_scrap_responsibles').doc('scrap-responsible-new').set({
+  tenantId: 'tenantA',
+  name: 'عامل',
+  nameKey: 'عامل',
+}));
+await assertSucceeds(scrapFull.collection('quality_scrap_responsibles').doc('scrap-responsible-new').update({ name: 'عامل جديد', nameKey: 'عامل جديد' }));
+await assertSucceeds(scrapFull.collection('quality_scrap_responsibles').doc('scrap-responsible-new').delete());
+await assertFails(scrapFull.collection('quality_scrap_reports').doc('cross-tenant').set({
+  tenantId: 'tenantB',
+  reportDate: '2026-12-24',
+  quantity: 1,
+}));
 
 await assertSucceeds(inspector.collection('quality_pallets').doc('new-a').collection('defects').doc('d1').set({
   tenantId: 'tenantA',

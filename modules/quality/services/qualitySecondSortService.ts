@@ -6,9 +6,11 @@ import { storageService } from '@/services/storageService';
 import {
   QMS_COLLECTIONS,
   activeTenantId,
+  assertAnyQualityPermission,
   assertQualityPermission,
   auditQuality,
   currentQualityActor,
+  listByTenant,
   listByTenantDate,
   listByTenantDateRange,
   qmsCollection,
@@ -18,6 +20,11 @@ import {
 } from './qualityGateway';
 
 export const qualityScrapService = {
+  async listAll(): Promise<QualityScrapReport[]> {
+    assertQualityPermission('quality.scrap.view');
+    return listByTenant<QualityScrapReport>(QMS_COLLECTIONS.SCRAP, activeTenantId());
+  },
+
   async list(date: string): Promise<QualityScrapReport[]> {
     assertQualityPermission('quality.scrap.view');
     return listByTenantDate<QualityScrapReport>(QMS_COLLECTIONS.SCRAP, activeTenantId(), 'reportDate', date);
@@ -42,7 +49,7 @@ export const qualityScrapService = {
     } else if (!input.reasonId || !input.reasonLabel.trim()) {
       throw new Error('الخط والمنتج وسبب الهالك مطلوبة.');
     }
-    if (!Number.isInteger(quantity) || quantity < (input.reportType === 'manual' ? 1 : 0)) throw new Error('كمية الهالك غير صالحة.');
+    if (!Number.isInteger(quantity) || quantity < 0) throw new Error('كمية الهالك غير صالحة.');
     if (input.reportType === 'manual' && input.reasonLabel.trim().length > 120) throw new Error('سبب الهالك أطول من المسموح.');
     const responsibleName = (input.responsibleName || '').trim();
     if (input.reportType === 'manual' && !responsibleName) throw new Error('مسبب الهالك مطلوب.');
@@ -95,7 +102,7 @@ export const qualityScrapService = {
   },
 
   async remove(id: string): Promise<void> {
-    assertQualityPermission('quality.records.delete');
+    assertAnyQualityPermission(['quality.records.delete', 'quality.scrap.full']);
     await readQualityDoc(QMS_COLLECTIONS.SCRAP, id);
     await deleteDoc(qmsDoc(QMS_COLLECTIONS.SCRAP, id));
     await auditQuality('QUALITY_RECORD_SCRAP', 'حذف تقرير هالك', { scrapId: id });
