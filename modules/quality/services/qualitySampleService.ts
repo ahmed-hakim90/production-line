@@ -361,7 +361,7 @@ export const qualitySampleService = {
       lineId: input.lineId,
       lineName: input.lineName,
       productName: input.productName,
-      sampleCount: input.sampleCount + additionalSampleCount,
+      sampleCount: input.sampleCount,
       defectCount: 0,
       completed: false,
       palletRejected: false,
@@ -505,9 +505,7 @@ export const qualitySampleService = {
       throw new Error('كل عيب يجب أن يكون له عدد صحيح موجب.');
     }
     const defectCount = input.defects.reduce((sum, defect) => sum + Number(defect.count || 0), 0);
-    const inspectedCount = pull.sampleCount + (pull.sampleCountSemantics === 'base_plus_additional'
-      ? Number(pull.additionalSampleCount || 0)
-      : 0);
+    const inspectedCount = totalLinePullSampleCount(pull);
     if (defectCount > inspectedCount) throw new Error('عدد العيوب لا يمكن أن يتجاوز إجمالي العينات المفحوصة.');
     const rejectLimit = input.rejectLimit;
     const decisionMode = input.decisionMode || 'auto';
@@ -533,9 +531,7 @@ export const qualitySampleService = {
       lineId: pull.lineId,
       lineName: pull.lineName,
       productName: pull.productName,
-      sampleCount: pull.sampleCount + (pull.sampleCountSemantics === 'base_plus_additional'
-        ? Number(pull.additionalSampleCount || 0)
-        : 0),
+      sampleCount: inspectedCount,
       defectCount,
       completed: true,
       palletRejected,

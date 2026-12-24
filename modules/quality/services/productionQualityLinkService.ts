@@ -17,6 +17,8 @@ import {
   requireQualityDb,
   stampTenant,
 } from './qualityGateway';
+import { totalLinePullSampleCount } from '../domain/samples';
+import type { QualityLinePull } from '../model';
 
 export interface ProductionQualityTransferInput {
   fromLineId: string;
@@ -178,12 +180,7 @@ export const productionQualityLinkService = {
     let transferredSamples = 0;
     let transferredDefects = 0;
     for (const pull of selected) {
-      transferredSamples += Math.max(
-        0,
-        Number(pull.data.sampleCount) || 0,
-      ) + (pull.data.sampleCountSemantics === 'base_plus_additional'
-        ? Math.max(0, Number(pull.data.additionalSampleCount) || 0)
-        : 0);
+      transferredSamples += totalLinePullSampleCount(pull.data as unknown as QualityLinePull);
       transferredDefects += Math.max(0, Number(pull.data.defectCount) || 0);
     }
 
