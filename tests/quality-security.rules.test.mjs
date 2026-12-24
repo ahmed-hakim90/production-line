@@ -30,6 +30,15 @@ await set('roles', 'tenantA-inspector', {
     'quality.defects.record': true,
   },
 });
+await set('roles', 'tenantA-supervisor', {
+  tenantId: 'tenantA',
+  permissions: {
+    'quality.samples.view': true,
+    'quality.samples.inspect': true,
+    'quality.defects.record': true,
+    'quality.records.reopen': true,
+  },
+});
 await set('roles', 'tenantA-legacy-inspect', {
   tenantId: 'tenantA',
   permissions: { 'quality.inspect': true, 'quality.view': true },
@@ -120,6 +129,7 @@ const user = (id, tenantId, roleId) => set('users', id, {
   roleId,
 });
 await user('qualityInspector', 'tenantA', 'tenantA-inspector');
+await user('qualitySupervisor', 'tenantA', 'tenantA-supervisor');
 await user('qualityLegacy', 'tenantA', 'tenantA-legacy-inspect');
 await user('qualityNoDefects', 'tenantA', 'tenantA-no-defects');
 await user('qualityViewer', 'tenantA', 'tenantA-viewer');
@@ -729,6 +739,24 @@ await assertFails(inspector.collection('quality_line_sample_pulls').doc('pull-ok
   reasonLabel: 'خدش',
   count: 1,
 }));
+// Correcting a recorded pull in place: only with the reopen permission, stamped with the editor.
+const supervisor = testEnv.authenticatedContext('qualitySupervisor').firestore();
+const correctPull = (db, uid, patch = {}) => {
+  const pullRef = db.collection('quality_line_sample_pulls').doc('pull-ok');
+  const batch = db.batch();
+  batch.delete(pullRef.collection('defects').doc('scratch'));
+  ['scratch', 'dent'].forEach((reasonId) => batch.set(pullRef.collection('defects').doc(reasonId), {
+    tenantId: 'tenantA', reasonId, reasonLabel: reasonId, count: 2,
+  }));
+  batch.update(pullRef, { defectCount: 4, palletRejected: true, updatedByUid: uid, ...patch });
+  return batch.commit();
+};
+await assertFails(correctPull(inspector, 'qualityInspector'));
+await assertFails(correctPull(other, 'qualityOther'));
+await assertFails(correctPull(supervisor, 'someone-else'));
+await assertFails(correctPull(supervisor, 'qualitySupervisor', { inspectorName: 'اسم مختلف' }));
+await assertFails(correctPull(supervisor, 'qualitySupervisor', { tenantId: 'tenantB' }));
+await assertSucceeds(correctPull(supervisor, 'qualitySupervisor'));
 await assertFails(inspector.collection('quality_line_sample_pulls').doc('pull-transfer-copy').set({
   tenantId: 'tenantA',
   status: 'completed',
