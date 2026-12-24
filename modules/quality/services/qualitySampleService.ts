@@ -368,7 +368,8 @@ export const qualitySampleService = {
     });
   },
 
-  async updatePendingPull(id: string, input: {
+  /** Saves the pull fields and its defects in one batch, so counts, decision and defect rows never diverge. */
+  async savePullEdit(id: string, input: {
     date: string;
     slotKey: string;
     startTime: string;
@@ -388,7 +389,7 @@ export const qualitySampleService = {
     additionalInspectors?: QualityAdditionalInspector[];
     sampleCount: number;
     rejectLimit: number;
-    defects?: QualityDefectLine[];
+    defects: QualityDefectLine[];
     decisionMode?: 'auto' | 'manual_accept' | 'manual_reject';
     sector: QualitySector;
     lineSector?: QualitySector | null;
@@ -396,6 +397,7 @@ export const qualitySampleService = {
   }): Promise<void> {
     assertQualityPermission('quality.samples.inspect');
     const pull = await readQualityDoc<QualityLinePull>(QMS_COLLECTIONS.LINE_PULLS, id);
+    if (pull.status === 'completed') assertQualityPermission('quality.records.reopen');
     assertIsoDate(input.date);
     assertSampleCount(input.sampleCount);
     assertSectorMatch(input.lineSector, input.productSector);
@@ -405,11 +407,22 @@ export const qualitySampleService = {
     if (!Number.isInteger(input.rejectLimit) || input.rejectLimit < 0) {
       throw new Error('حد الرفض يجب أن يكون عددًا صحيحًا غير سالب.');
     }
-    const inspector = await qualityStaffService.requireSelectableInspector({
-      employeeId: input.inspectorEmployeeId,
-      lineId: input.lineId,
-      stationId: input.stationId,
-    });
+    const defects = input.defects;
+    if (defects.some((defect) => !Number.isInteger(defect.count) || defect.count < 1)) {
+      throw new Error('كل عيب يجب أن يكون له عدد صحيح موجب.');
+    }
+    const defectCount = defects.reduce((sum, defect) => sum + defect.count, 0);
+    if (defectCount > input.sampleCount) throw new Error('عدد العيوب لا يمكن أن يتجاوز إجمالي العينات المفحوصة.');
+    if (defectCount > 0 || pull.defectCount > 0) assertQualityPermission('quality.defects.record');
+    // The recorded inspector stays on the pull unless its station or line changes,
+    // even if the station has since been stopped or given to someone else.
+    const inspector = pull.inspectorEmployeeId && pull.stationId === input.stationId && pull.lineId === input.lineId
+      ? { id: pull.inspectorEmployeeId, name: pull.inspectorName }
+      : await qualityStaffService.requireSelectableInspector({
+        employeeId: input.inspectorEmployeeId,
+        lineId: input.lineId,
+        stationId: input.stationId,
+      });
     const additionalInspectorInput = input.additionalInspectors?.length
       ? input.additionalInspectors
       : input.additionalInspectorEmployeeId
@@ -437,21 +450,11 @@ export const qualitySampleService = {
     const actor = currentQualityActor();
     const completedPatch: Record<string, unknown> = {};
     if (pull.status === 'completed') {
-      const defects = input.defects || [];
-      const defectCount = defects.reduce((sum, defect) => sum + Number(defect.count || 0), 0);
-      if (defects.some((defect) => !Number.isInteger(defect.count) || defect.count < 1)) {
-        throw new Error('كل عيب يجب أن يكون له عدد صحيح موجب.');
-      }
-      if (defectCount > input.sampleCount) throw new Error('عدد العيوب لا يمكن أن يتجاوز إجمالي العينات المفحوصة.');
-      completedPatch.defectCount = defectCount;
-      completedPatch.palletRejected = resolveLinePullDecision(
-        defectCount,
-        input.rejectLimit,
-        input.decisionMode || pull.decisionMode || 'auto',
-      );
-      completedPatch.decisionMode = input.decisionMode || pull.decisionMode || 'auto';
+      const decisionMode = input.decisionMode || pull.decisionMode || 'auto';
+      completedPatch.palletRejected = resolveLinePullDecision(defectCount, input.rejectLimit, decisionMode);
+      completedPatch.decisionMode = decisionMode;
     }
-    await updateDoc(qmsDoc(QMS_COLLECTIONS.LINE_PULLS, id), {
+    await replaceChildDefects(QMS_COLLECTIONS.LINE_PULLS, id, pull.tenantId, defects, {
       date: input.date,
       slotKey: input.slotKey,
       startTime: input.startTime,
@@ -474,12 +477,20 @@ export const qualitySampleService = {
       sampleCountSemantics: 'base_plus_additional',
       rejectLimit: input.rejectLimit,
       sector: input.sector,
+      defectCount,
       ...completedPatch,
       updatedAt: serverTimestamp(),
       updatedByUid: actor.uid,
       updatedByName: actor.name,
     });
-    await auditQuality('QUALITY_RECORD_SAMPLE', 'تعديل بيانات سحبة عينات خط', { pullId: id });
+    await auditQuality('QUALITY_RECORD_SAMPLE', 'تعديل سحبة عينات خط', {
+      pullId: id,
+      status: pull.status,
+      previousDefectCount: pull.defectCount,
+      previousPalletRejected: pull.palletRejected ?? null,
+      defectCount,
+      ...completedPatch,
+    });
   },
 
   async completePull(id: string, input: {
@@ -553,41 +564,6 @@ export const qualitySampleService = {
     });
     await auditQuality('QUALITY_RECORD_SAMPLE', 'حفظ عيوب سحبة قيد الفحص', { pullId: id, defectCount });
     return defectCount;
-  },
-
-  async savePullEdit(
-    id: string,
-    defects: QualityDefectLine[],
-    rejectLimit: number,
-    decisionMode: 'auto' | 'manual_accept' | 'manual_reject' = 'auto',
-  ): Promise<void> {
-    assertQualityPermission('quality.samples.inspect');
-    const pull = await readQualityDoc<QualityLinePull>(QMS_COLLECTIONS.LINE_PULLS, id);
-    if (defects.some((defect) => !Number.isInteger(defect.count) || defect.count < 1)) {
-      throw new Error('كل عيب يجب أن يكون له عدد صحيح موجب.');
-    }
-    const defectCount = defects.reduce((sum, defect) => sum + Number(defect.count || 0), 0);
-    const inspectedCount = totalLinePullSampleCount(pull);
-    if (defectCount > inspectedCount) throw new Error('عدد العيوب لا يمكن أن يتجاوز إجمالي العينات المفحوصة.');
-    if (!Number.isInteger(rejectLimit) || rejectLimit < 0) {
-      throw new Error('حد الرفض يجب أن يكون عددًا صحيحًا غير سالب.');
-    }
-    const palletRejected = resolveLinePullDecision(defectCount, rejectLimit, decisionMode);
-    await replaceChildDefects(QMS_COLLECTIONS.LINE_PULLS, id, pull.tenantId, defects, {
-      defectCount,
-      rejectLimit,
-      palletRejected,
-      decisionMode,
-      updatedAt: serverTimestamp(),
-      updatedByUid: currentQualityActor().uid,
-      updatedByName: currentQualityActor().name,
-    });
-    await auditQuality('QUALITY_RECORD_SAMPLE', 'تعديل عيوب سحبة عينات خط', {
-      pullId: id,
-      defectCount,
-      palletRejected,
-      decisionMode,
-    });
   },
 
   async reopenPull(id: string, reason: string): Promise<void> {
