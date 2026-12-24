@@ -149,6 +149,21 @@ service cloud.firestore {
         );
     }
 
+    /**
+     * Strict tenant reads (HR). A list whose query does not constrain `tenantId` passes
+     * pl_sameTenantOrLegacyRead and returns every tenant's docs, so `list` must require the
+     * match itself. `get` keeps `resource == null` for lookups of docs that do not exist yet.
+     */
+    function pl_sameTenantGet() {
+      return pl_isActiveUser()
+        && (resource == null || resource.data.get('tenantId', '') == pl_currentUserDoc().data.tenantId);
+    }
+
+    function pl_sameTenantList() {
+      return pl_isActiveUser()
+        && resource.data.tenantId == pl_currentUserDoc().data.tenantId;
+    }
+
     function pl_sameTenantOrLegacyWrite() {
       return pl_isActiveUser()
         && request.resource.data.keys().hasAll(['tenantId'])
@@ -678,6 +693,18 @@ service cloud.firestore {
       ];
     }
 
+    /** HR members of pl_isErpBusinessCollection: reads must match the tenant strictly. */
+    function pl_isStrictTenantReadCollection(coll) {
+      return coll in [
+        'employees', 'departments', 'job_positions', 'shifts', 'hr_settings',
+        'penalty_rules', 'late_rules', 'allowance_types',
+        'attendance_raw_logs', 'attendance_logs', 'attendance_records',
+        'attendance_monthly_summaries', 'attendance_import_history',
+        'employee_allowances', 'employee_performance', 'employee_bonuses',
+        'vehicles', 'approval_settings'
+      ];
+    }
+
     /**
      * Super admins may work inside another company via /t/{slug}/… while their users/{uid}.tenantId
      * stays on a home tenant. Generic business rules must still allow tenant-scoped docs.
@@ -1137,7 +1164,8 @@ service cloud.firestore {
     }
 
     match /payroll_months/{monthId} {
-      allow read: if pl_isActiveUser() && pl_sameTenantOrLegacyRead();
+      allow get: if pl_isActiveUser() && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser() && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if pl_hasErpPermission('payroll.generate')
         && pl_sameTenantOrLegacyWrite()
         && pl_validSearchPrefixes();
@@ -1150,13 +1178,20 @@ service cloud.firestore {
     }
 
     match /payroll_records/{recordId} {
-      allow read: if (pl_hasErpPermission('payroll.view')
+      allow get: if (pl_hasErpPermission('payroll.view')
         || pl_hasErpPermission('payroll.generate')
         || pl_hasErpPermission('payroll.finalize')
         || pl_hasErpPermission('payroll.lock')
         || pl_hasErpPermission('payroll.accounts.view')
         || pl_hasErpPermission('payroll.accounts.disburse'))
-        && pl_sameTenantOrLegacyRead();
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if (pl_hasErpPermission('payroll.view')
+        || pl_hasErpPermission('payroll.generate')
+        || pl_hasErpPermission('payroll.finalize')
+        || pl_hasErpPermission('payroll.lock')
+        || pl_hasErpPermission('payroll.accounts.view')
+        || pl_hasErpPermission('payroll.accounts.disburse'))
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if pl_hasErpPermission('payroll.generate')
         && pl_sameTenantOrLegacyWrite()
         && pl_validSearchPrefixes();
@@ -1172,7 +1207,8 @@ service cloud.firestore {
     }
 
     match /payroll_audit_logs/{logId} {
-      allow read: if pl_isActiveUser() && pl_sameTenantOrLegacyRead();
+      allow get: if pl_isActiveUser() && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser() && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if (pl_hasErpPermission('payroll.generate')
         || pl_hasErpPermission('payroll.finalize')
         || pl_hasErpPermission('payroll.lock'))
@@ -1180,7 +1216,8 @@ service cloud.firestore {
     }
 
     match /payroll_cost_summary/{summaryId} {
-      allow read: if pl_isActiveUser() && pl_sameTenantOrLegacyRead();
+      allow get: if pl_isActiveUser() && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser() && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create, update: if (pl_hasErpPermission('payroll.finalize')
         || pl_hasErpPermission('payroll.lock'))
         && pl_sameTenantOrLegacyWrite();
@@ -1190,7 +1227,8 @@ service cloud.firestore {
     }
 
     match /payroll_distributions/{distributionId} {
-      allow read: if (pl_hasErpPermission('payroll.view') || pl_hasErpPermission('payroll.accounts.view')) && pl_sameTenantOrLegacyRead();
+      allow get: if (pl_hasErpPermission('payroll.view') || pl_hasErpPermission('payroll.accounts.view')) && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if (pl_hasErpPermission('payroll.view') || pl_hasErpPermission('payroll.accounts.view')) && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create, update: if pl_hasErpPermission('payroll.accounts.disburse') && pl_sameTenantOrLegacyWrite();
       allow delete: if pl_hasErpPermission('payroll.accounts.disburse') && pl_sameTenantOrLegacyRead();
     }
@@ -1670,8 +1708,10 @@ service cloud.firestore {
     }
 
     match /hr_config_modules/{moduleId} {
-      allow read: if pl_isActiveUser()
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+      allow get: if pl_isActiveUser()
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser()
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if pl_canManageHrConfigModule(moduleId)
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk());
       allow update: if pl_canManageHrConfigModule(moduleId)
@@ -1680,17 +1720,22 @@ service cloud.firestore {
     }
 
     match /hr_config_audit_logs/{logId} {
-      allow read: if pl_isActiveUser()
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+      allow get: if pl_isActiveUser()
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser()
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if pl_canCreateHrConfigAuditLog()
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk());
       allow update, delete: if false;
     }
 
     match /leave_balances/{docId} {
-      allow read: if pl_isActiveUser()
+      allow get: if pl_isActiveUser()
         && pl_hasSupervisorRequestPermission()
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser()
+        && pl_hasSupervisorRequestPermission()
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if pl_hasSupervisorRequestPermission()
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk());
       allow update: if (pl_hasErpPermission('leave.manage') || pl_hasErpPermission('approval.manage'))
@@ -1699,9 +1744,12 @@ service cloud.firestore {
     }
 
     match /leave_requests/{docId} {
-      allow read: if pl_isActiveUser()
+      allow get: if pl_isActiveUser()
         && (pl_hasSupervisorRequestPermission() || pl_isOwnCreatedDoc())
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser()
+        && (pl_hasSupervisorRequestPermission() || pl_isOwnCreatedDoc())
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if pl_hasSupervisorRequestPermission()
         && pl_isOwnCreatedWrite()
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk());
@@ -1713,9 +1761,12 @@ service cloud.firestore {
     }
 
     match /employee_loans/{docId} {
-      allow read: if pl_isActiveUser()
+      allow get: if pl_isActiveUser()
         && (pl_hasSupervisorRequestPermission() || pl_isOwnCreatedDoc())
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser()
+        && (pl_hasSupervisorRequestPermission() || pl_isOwnCreatedDoc())
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if pl_hasSupervisorRequestPermission()
         && pl_isOwnCreatedWrite()
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk());
@@ -1727,9 +1778,12 @@ service cloud.firestore {
     }
 
     match /employee_deductions/{docId} {
-      allow read: if pl_isActiveUser()
+      allow get: if pl_isActiveUser()
         && (pl_hasSupervisorRequestPermission() || pl_hasErpPermission('payroll.view'))
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser()
+        && (pl_hasSupervisorRequestPermission() || pl_hasErpPermission('payroll.view'))
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if (pl_hasApprovalWritePermission() || pl_hasErpPermission('payroll.generate') || pl_hasErpPermission('hrSettings.edit'))
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk());
       allow update: if (pl_hasErpPermission('payroll.generate') || pl_hasErpPermission('hrSettings.edit'))
@@ -1739,9 +1793,12 @@ service cloud.firestore {
     }
 
     match /approval_requests/{docId} {
-      allow read: if pl_isActiveUser()
+      allow get: if pl_isActiveUser()
         && (pl_hasApprovalReadPermission() || pl_isOwnCreatedDoc() || pl_isApprovalParticipantDoc() || pl_isCurrentApprovalActorDoc())
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser()
+        && (pl_hasApprovalReadPermission() || pl_isOwnCreatedDoc() || pl_isApprovalParticipantDoc() || pl_isCurrentApprovalActorDoc())
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if pl_hasSupervisorRequestPermission()
         && pl_isOwnCreatedWrite()
         && request.resource.data.keys().hasAll([
@@ -1755,9 +1812,12 @@ service cloud.firestore {
     }
 
     match /approval_delegations/{docId} {
-      allow read: if pl_isActiveUser()
+      allow get: if pl_isActiveUser()
         && (pl_hasSupervisorRequestPermission() || pl_hasApprovalReadPermission())
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser()
+        && (pl_hasSupervisorRequestPermission() || pl_hasApprovalReadPermission())
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if pl_hasErpPermission('approval.delegate')
         && pl_isOwnCreatedWrite()
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk());
@@ -1767,16 +1827,20 @@ service cloud.firestore {
     }
 
     match /approval_audit_logs/{docId} {
-      allow read: if pl_hasApprovalReadPermission()
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+      allow get: if pl_hasApprovalReadPermission()
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_hasApprovalReadPermission()
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if (pl_hasSupervisorRequestPermission() || pl_hasApprovalWritePermission())
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk());
       allow update, delete: if false;
     }
 
     match /hr_notifications/{docId} {
-      allow read: if pl_isOwnNotification()
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+      allow get: if pl_isOwnNotification()
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isOwnNotification()
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if (pl_hasSupervisorRequestPermission() || pl_hasApprovalWritePermission())
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk());
       allow update: if pl_isOwnNotification()
@@ -1786,7 +1850,7 @@ service cloud.firestore {
     }
 
     match /production_approval_requests/{docId} {
-      allow read: if pl_isActiveUser()
+      allow get: if pl_isActiveUser()
         && (
           pl_hasProductionApprovalReadAllPermission()
           || pl_isOwnCreatedDoc()
@@ -1794,7 +1858,16 @@ service cloud.firestore {
           || pl_isCurrentApprovalActorDoc()
           || pl_isConfiguredProductionRequestObserverDoc()
         )
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+        && (pl_sameTenantGet() || pl_isSuperAdmin());
+      allow list: if pl_isActiveUser()
+        && (
+          pl_hasProductionApprovalReadAllPermission()
+          || pl_isOwnCreatedDoc()
+          || pl_isApprovalParticipantDoc()
+          || pl_isCurrentApprovalActorDoc()
+          || pl_isConfiguredProductionRequestObserverDoc()
+        )
+        && (pl_sameTenantList() || pl_isSuperAdmin());
       allow create: if pl_hasSupervisorRequestPermission()
         && pl_isOwnCreatedWrite()
         && request.resource.data.keys().hasAll([
@@ -3135,8 +3208,16 @@ service cloud.firestore {
     }
 
     match /{coll}/{docId} {
-      allow read: if !pl_isSpecialHrWorkflowCollection(coll) && pl_isErpBusinessCollection(coll)
-        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
+      allow get: if !pl_isSpecialHrWorkflowCollection(coll) && pl_isErpBusinessCollection(coll)
+        && (
+          (pl_isStrictTenantReadCollection(coll) ? pl_sameTenantGet() : pl_sameTenantOrLegacyRead())
+          || pl_isSuperAdmin()
+        );
+      allow list: if !pl_isSpecialHrWorkflowCollection(coll) && pl_isErpBusinessCollection(coll)
+        && (
+          (pl_isStrictTenantReadCollection(coll) ? pl_sameTenantList() : pl_sameTenantOrLegacyRead())
+          || pl_isSuperAdmin()
+        );
       allow create: if !pl_isSpecialHrWorkflowCollection(coll) && pl_isErpBusinessCollection(coll)
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk())
         && pl_validSearchPrefixes()

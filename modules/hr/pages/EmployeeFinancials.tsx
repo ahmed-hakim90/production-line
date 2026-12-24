@@ -30,6 +30,7 @@ import type {
 import { LEAVE_TYPE_LABELS } from '../types';
 import { useCachedPageLoad } from '../../shared/hooks/useCachedPageLoad';
 import { invalidatePageDataCache } from '../../shared/lib/pageDataCache';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 type ActiveTab = 'allowances' | 'deductions' | 'loans' | 'leaves' | 'penalties';
 
@@ -164,7 +165,7 @@ export const EmployeeFinancials: React.FC = () => {
     async () => {
       const [emps, allTypes] = await Promise.all([
         employeeService.getAll(),
-        getDocs(allowanceTypesRef()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }) as FirestoreAllowanceType)),
+        getDocs(tenantScoped(allowanceTypesRef())).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }) as FirestoreAllowanceType)),
       ]);
       const configuredLeaveTypes = await getLeaveTypesFromConfig();
       const month = filterMonth || getMonthKey();

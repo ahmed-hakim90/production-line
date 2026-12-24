@@ -3,6 +3,7 @@ import { db, isConfigured } from '@/services/firebase';
 import { employeesRef, HR_COLLECTIONS, shiftsRef } from './collections';
 import type { FirestoreEmployee } from '@/types';
 import type { FirestoreShift } from './types';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 function normalizeCode(value: string): string {
   return value.trim().toLowerCase();
@@ -11,7 +12,7 @@ function normalizeCode(value: string): string {
 export const shiftService = {
   async getAll(): Promise<FirestoreShift[]> {
     if (!isConfigured) return [];
-    const snap = await getDocs(shiftsRef());
+    const snap = await getDocs(tenantScoped(shiftsRef()));
     return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreShift));
   },
 
@@ -35,7 +36,7 @@ export const shiftService = {
       return { matched: 0, updated: 0, missing: [] };
     }
 
-    const employeesSnap = await getDocs(employeesRef());
+    const employeesSnap = await getDocs(tenantScoped(employeesRef()));
     const allEmployees = employeesSnap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployee));
 
     const byCode = new Map<string, FirestoreEmployee>();

@@ -26,6 +26,8 @@ import type {
 } from '../types';
 import type { FirestoreEmployee } from '@/types';
 import type { FirestoreShift } from '@/modules/hr/types';
+import { getCurrentTenantId } from '@/lib/currentTenant';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 const WRITE_CHUNK = 400;
 
@@ -317,7 +319,7 @@ export const zktecoSyncService = {
     const officialHolidays = new Set(options?.officialHolidays || []);
     const [employeeMap, shiftsSnap] = await Promise.all([
       buildEmployeeMapByAcNo(),
-      getDocs(shiftsRef()),
+      getDocs(tenantScoped(shiftsRef())),
     ]);
     const shiftMap = new Map<string, FirestoreShift>();
     shiftsSnap.docs.forEach((d) => {
@@ -378,6 +380,7 @@ export const zktecoSyncService = {
         const checkOutTs = processed.checkOut ? Timestamp.fromDate(new Date(`${date}T${processed.checkOut}:00`)) : null;
         const recordId = buildRecordId(employee.id, date);
         pendingBatch.set(doc(attendanceRecordsRef(), recordId), {
+          tenantId: getCurrentTenantId(),
           employeeId: employee.id,
           acNo,
           date,
@@ -472,6 +475,7 @@ export const zktecoSyncService = {
         const dedupeKey = buildDedupeKey(log.deviceUserId, log.timestamp);
         const id = buildLogDocId(log.deviceUserId, log.timestamp);
         batch.set(doc(attendanceLogsRef(), id), {
+          tenantId: getCurrentTenantId(),
           employeeId: log.employeeId,
           deviceUserId: log.deviceUserId,
           deviceId: log.deviceId,
@@ -500,7 +504,7 @@ export const zktecoSyncService = {
     const start = new Date(`${startDate}T00:00:00`);
     const end = new Date(`${endDate}T23:59:59`);
     const q = query(
-      attendanceLogsRef(),
+      tenantScoped(attendanceLogsRef()),
       where('timestamp', '>=', Timestamp.fromDate(start)),
       where('timestamp', '<=', Timestamp.fromDate(end)),
       orderBy('timestamp', 'desc'),
@@ -547,7 +551,7 @@ export const zktecoSyncService = {
 
   async clearBatch(batchId: string): Promise<number> {
     if (!isConfigured) return 0;
-    const q = query(attendanceLogsRef(), where('importBatchId', '==', batchId));
+    const q = query(tenantScoped(attendanceLogsRef()), where('importBatchId', '==', batchId));
     const snap = await getDocs(q);
     if (snap.empty) return 0;
     let deleted = 0;

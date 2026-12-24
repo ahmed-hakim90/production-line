@@ -35,6 +35,7 @@ export interface PayrollSnapshot {
 
 export interface FirestorePayrollMonth {
   id?: string;
+  tenantId?: string;
   month: string;
   status: PayrollMonthStatus;
   totalEmployees: number;
@@ -108,6 +109,7 @@ export interface FirestorePayrollRecord {
 
 export interface FirestorePayrollAuditLog {
   id?: string;
+  tenantId?: string;
   payrollMonthId: string;
   action: PayrollAuditAction;
   performedBy: string;
@@ -119,6 +121,7 @@ export interface FirestorePayrollAuditLog {
 
 export interface FirestorePayrollCostSummary {
   id?: string;
+  tenantId?: string;
   payrollMonthId: string;
   month: string;
   departmentId: string;

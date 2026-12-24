@@ -2,7 +2,9 @@ import {
   collection,
   query,
   where,
+  type CollectionReference,
   type Firestore,
+  type Query,
   type QueryConstraint,
 } from 'firebase/firestore';
 import { getCurrentTenantId } from './currentTenant';
@@ -18,4 +20,12 @@ export function tenantQuery(
     where('tenantId', '==', getCurrentTenantId()),
     ...constraints,
   );
+}
+
+/**
+ * Scopes a collection reference to the current tenant, for `query(...)` / `getDocs(...)`.
+ * HR rules reject list reads that do not constrain `tenantId`.
+ */
+export function tenantScoped<T>(ref: CollectionReference<T>): Query<T> {
+  return query(ref, where('tenantId', '==', getCurrentTenantId()));
 }

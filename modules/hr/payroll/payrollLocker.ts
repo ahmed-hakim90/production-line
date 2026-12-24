@@ -26,6 +26,7 @@ import {
 import { getPayrollMonth } from './payrollEngine';
 import { payrollAuditService } from './payrollAudit';
 import type { LockPayrollOptions } from './types';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 /**
  * Lock a finalized payroll month permanently.
@@ -51,7 +52,7 @@ export async function lockPayroll(
 
   // Lock all records
   const q = query(
-    payrollRecordsRef(),
+    tenantScoped(payrollRecordsRef()),
     where('payrollMonthId', '==', payrollMonth.id),
   );
   const snap = await getDocs(q);

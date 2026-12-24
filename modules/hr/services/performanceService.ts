@@ -10,11 +10,13 @@ import {
 import { isConfigured } from '@/services/firebase';
 import { employeePerformanceRef } from '../collections';
 import type { FirestoreEmployeePerformance } from '../types';
+import { getCurrentTenantId } from '@/lib/currentTenant';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 export const performanceService = {
   async getByMonth(month: string): Promise<FirestoreEmployeePerformance[]> {
     if (!isConfigured) return [];
-    const q = query(employeePerformanceRef(), where('month', '==', month));
+    const q = query(tenantScoped(employeePerformanceRef()), where('month', '==', month));
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeePerformance))
@@ -24,7 +26,7 @@ export const performanceService = {
   async getByEmployeeAndMonth(employeeId: string, month: string): Promise<FirestoreEmployeePerformance | null> {
     if (!isConfigured) return null;
     const q = query(
-      employeePerformanceRef(),
+      tenantScoped(employeePerformanceRef()),
       where('employeeId', '==', employeeId),
       where('month', '==', month),
     );
@@ -47,6 +49,7 @@ export const performanceService = {
 
     const ref = await addDoc(employeePerformanceRef(), {
       ...data,
+      tenantId: getCurrentTenantId(),
       createdAt: serverTimestamp(),
     });
     return ref.id;

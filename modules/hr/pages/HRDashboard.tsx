@@ -39,6 +39,7 @@ import {
   invalidatePageDataCache,
   peekPageDataCache,
 } from '../../shared/lib/pageDataCache';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 function getToday(): string {
   const d = new Date();
@@ -242,7 +243,7 @@ export const HRDashboard: React.FC = () => {
             safeFetch('employees', employeeService.getAll(), [] as FirestoreEmployee[]),
             safeFetch(
               'departments',
-              getDocs(departmentsRef()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }) as FirestoreDepartment)),
+              getDocs(tenantScoped(departmentsRef())).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }) as FirestoreDepartment)),
               [] as FirestoreDepartment[],
             ),
             safeFetch(
@@ -254,7 +255,7 @@ export const HRDashboard: React.FC = () => {
             safeFetch('employee loans', loanService.getAll(), [] as FirestoreEmployeeLoan[]),
             safeFetch(
               'allowance types',
-              getDocs(allowanceTypesRef()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }) as FirestoreAllowanceType)),
+              getDocs(tenantScoped(allowanceTypesRef())).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }) as FirestoreAllowanceType)),
               [] as FirestoreAllowanceType[],
             ),
             safeFetch('payroll month', getPayrollMonth(getMonthKey()), null),

@@ -71,6 +71,7 @@ import type {
 } from './types';
 import type { FirestoreDepartment, FirestoreJobPosition } from '../types';
 import { normalizeApprovalSettings } from './types';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 const REQUEST_TYPE_LABELS: Record<ApprovalRequestType, string> = {
   leave: 'إجازة',
@@ -205,8 +206,8 @@ async function resolveHrApproverEmployeeId(
   try {
     const [rawEmployees, departmentsSnap, jobPositionsSnap] = await Promise.all([
       employeeService.getAll(),
-      getDocs(departmentsRef()),
-      getDocs(jobPositionsRef()),
+      getDocs(tenantScoped(departmentsRef())),
+      getDocs(tenantScoped(jobPositionsRef())),
     ]);
 
     const [usersResult, rolesResult, systemSettingsResult] = await Promise.allSettled([

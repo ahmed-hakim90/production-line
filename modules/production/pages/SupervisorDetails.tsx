@@ -28,6 +28,7 @@ import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, R
 import { fetchCachedPageData, peekPageDataCache } from '../../shared/lib/pageDataCache';
 import { PRODUCTION_REPORT_CREATE_PATHS, PRODUCTION_REPORT_OPERATION_KEYS, isOperationPathEnabled } from '../../system/lib/operationPathSettings';
 import { useEnsureStoreData } from '@/hooks/useEnsureStoreData';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 // â”€â”€â”€ Performance Score â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -254,9 +255,9 @@ export const SupervisorDetails: React.FC = () => {
             const [empById, empByUserId, deptSnap, posSnap, shiftSnap, workerRows] = await Promise.all([
               employeeService.getById(normalizedId),
               employeeService.getByUserId(normalizedId),
-              getDocs(departmentsRef()),
-              getDocs(jobPositionsRef()),
-              getDocs(shiftsRef()),
+              getDocs(tenantScoped(departmentsRef())),
+              getDocs(tenantScoped(jobPositionsRef())),
+              getDocs(tenantScoped(shiftsRef())),
               productionWorkerService.getAll().catch(() => [] as ProductionWorker[]),
             ]);
             const employeeFromStore = _rawEmployees.find((e) => e.id === normalizedId || e.userId === normalizedId || e.code === normalizedId) ?? null;

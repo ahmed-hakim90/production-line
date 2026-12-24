@@ -51,6 +51,8 @@ import type {
   FirestoreAllowanceType,
 } from '../types';
 import { captureConfigVersionSnapshot } from '../config/configService';
+import { getCurrentTenantId } from '@/lib/currentTenant';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 /** Generate a unique snapshot version identifier */
 function generateSnapshotVersion(): string {
@@ -62,9 +64,9 @@ async function createSnapshot(): Promise<PayrollSnapshot> {
   const [settingsSnap, legacySettingsSnap, penaltySnap, lateSnap, allowanceSnap] = await Promise.all([
     getDoc(hrSettingsDocRef()),
     getDoc(hrSettingsLegacyDocRef()),
-    getDocs(penaltyRulesRef()),
-    getDocs(lateRulesRef()),
-    getDocs(allowanceTypesRef()),
+    getDocs(tenantScoped(penaltyRulesRef())),
+    getDocs(tenantScoped(lateRulesRef())),
+    getDocs(tenantScoped(allowanceTypesRef())),
   ]);
 
   const settings = settingsSnap.exists()
@@ -200,6 +202,7 @@ export async function finalizePayroll(
   const costAggregations = aggregateCosts(records);
   for (const [, agg] of costAggregations) {
     await addDoc(payrollCostSummaryRef(), {
+      tenantId: getCurrentTenantId(),
       payrollMonthId: payrollMonth.id,
       month,
       departmentId: agg.departmentId,

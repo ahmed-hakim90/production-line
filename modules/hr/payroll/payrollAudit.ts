@@ -16,6 +16,8 @@ import type {
   FirestorePayrollAuditLog,
   PayrollAuditAction,
 } from './types';
+import { getCurrentTenantId } from '@/lib/currentTenant';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 export const payrollAuditService = {
   async log(
@@ -26,6 +28,7 @@ export const payrollAuditService = {
   ): Promise<string> {
     if (!isConfigured) return '';
     const docRef = await addDoc(payrollAuditLogsRef(), {
+      tenantId: getCurrentTenantId(),
       payrollMonthId,
       action,
       performedBy,
@@ -38,7 +41,7 @@ export const payrollAuditService = {
   async getByMonth(payrollMonthId: string): Promise<FirestorePayrollAuditLog[]> {
     if (!isConfigured) return [];
     const q = query(
-      payrollAuditLogsRef(),
+      tenantScoped(payrollAuditLogsRef()),
       where('payrollMonthId', '==', payrollMonthId),
       orderBy('timestamp', 'desc'),
     );

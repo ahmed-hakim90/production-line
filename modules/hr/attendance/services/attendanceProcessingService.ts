@@ -29,6 +29,8 @@ import type {
 } from '../types';
 import { processDayRecord } from '@/src/services/attendanceProcessor';
 import type { AttendanceShiftType } from '@/src/types/attendance';
+import { getCurrentTenantId } from '@/lib/currentTenant';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 const WRITE_CHUNK = 400;
 
@@ -95,7 +97,7 @@ export const attendanceProcessingService = {
 
     const logsSnap = await getDocs(
       query(
-        attendanceLogsRef(),
+        tenantScoped(attendanceLogsRef()),
         where('timestamp', '>=', Timestamp.fromDate(start)),
         where('timestamp', '<=', Timestamp.fromDate(end)),
         orderBy('timestamp', 'asc'),
@@ -114,7 +116,7 @@ export const attendanceProcessingService = {
 
     const [employees, shiftsSnapshot] = await Promise.all([
       employeeService.getAll(),
-      getDocs(shiftsRef()),
+      getDocs(tenantScoped(shiftsRef())),
     ]);
     const activeEmployees = employees.filter((employee) => employee.isActive !== false && employee.id);
     const shiftsMap = new Map<string, FirestoreShift>();
@@ -182,6 +184,7 @@ export const attendanceProcessingService = {
       const batch = writeBatch(db);
       chunk.forEach((record) => {
         batch.set(doc(attendanceRecordsRef(), record.id), {
+          tenantId: getCurrentTenantId(),
           employeeId: record.employeeId,
           date: record.date,
           checkIn: record.checkIn,
@@ -212,7 +215,7 @@ export const attendanceProcessingService = {
   async recalculateDate(date: string): Promise<AttendanceProcessResult> {
     if (!isConfigured) return { date, totalEmployees: 0, recordsUpserted: 0, absentGenerated: 0 };
     const existingSnap = await getDocs(
-      query(attendanceRecordsRef(), where('date', '==', date)),
+      query(tenantScoped(attendanceRecordsRef()), where('date', '==', date)),
     );
     if (!existingSnap.empty) {
       for (let i = 0; i < existingSnap.docs.length; i += WRITE_CHUNK) {
@@ -230,7 +233,7 @@ export const attendanceProcessingService = {
   async getRecordsByDateRange(startDate: string, endDate: string): Promise<AttendanceRecord[]> {
     if (!isConfigured) return [];
     const q = query(
-      attendanceRecordsRef(),
+      tenantScoped(attendanceRecordsRef()),
       where('date', '>=', startDate),
       where('date', '<=', endDate),
       orderBy('date', 'desc'),
@@ -247,7 +250,7 @@ export const attendanceProcessingService = {
   async getRecordsByEmployee(employeeId: string): Promise<AttendanceRecord[]> {
     if (!isConfigured || !employeeId) return [];
     const q = query(
-      attendanceRecordsRef(),
+      tenantScoped(attendanceRecordsRef()),
       where('employeeId', '==', employeeId),
       orderBy('date', 'desc'),
     );
@@ -316,7 +319,10 @@ export const attendanceProcessingService = {
         updatedAt: serverTimestamp(),
       };
       summaries.push(summary);
-      await setDoc(doc(attendanceMonthlySummariesRef(), summary.id), summary);
+      await setDoc(doc(attendanceMonthlySummariesRef(), summary.id), {
+        ...summary,
+        tenantId: getCurrentTenantId(),
+      });
     }
 
     return summaries;
@@ -324,7 +330,7 @@ export const attendanceProcessingService = {
 
   async getMonthlySummaries(month: string): Promise<AttendanceMonthlySummary[]> {
     if (!isConfigured || !month) return [];
-    const snap = await getDocs(query(attendanceMonthlySummariesRef(), where('month', '==', month)));
+    const snap = await getDocs(query(tenantScoped(attendanceMonthlySummariesRef()), where('month', '==', month)));
     return snap.docs.map((d) => ({ id: d.id, ...d.data() } as AttendanceMonthlySummary));
   },
 
@@ -416,8 +422,8 @@ export const attendanceProcessingService = {
     if (!isConfigured || !batchId) return { deleted: 0 };
 
     const [importedFromSnap, sourceBatchSnap] = await Promise.all([
-      getDocs(query(attendanceRecordsRef(), where('importedFrom', '==', batchId))),
-      getDocs(query(attendanceRecordsRef(), where('sourceBatchIds', 'array-contains', batchId))),
+      getDocs(query(tenantScoped(attendanceRecordsRef()), where('importedFrom', '==', batchId))),
+      getDocs(query(tenantScoped(attendanceRecordsRef()), where('sourceBatchIds', 'array-contains', batchId))),
     ]);
 
     const byId = new Map<string, AttendanceRecord>();
@@ -458,7 +464,7 @@ export const attendanceProcessingService = {
   ): Promise<AttendanceRecord[]> {
     if (!isConfigured || !employeeId) return [];
     const q = query(
-      attendanceRecordsRef(),
+      tenantScoped(attendanceRecordsRef()),
       where('employeeId', '==', employeeId),
       where('date', '>=', startDate),
       where('date', '<=', endDate),

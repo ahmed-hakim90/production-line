@@ -11,6 +11,7 @@ import { ManagedModalPortal } from '../ManagedModalPortal';
 import { departmentsRef } from '../../../modules/hr/collections';
 import type { FirestoreDepartment } from '../../../modules/hr/types';
 import { useTranslation } from 'react-i18next';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 type CostCenterPayload = {
   costCenter?: CostCenter;
@@ -108,7 +109,7 @@ export const GlobalCostCenterModal: React.FC = () => {
     let active = true;
     (async () => {
       try {
-        const snap = await getDocs(departmentsRef());
+        const snap = await getDocs(tenantScoped(departmentsRef()));
         if (!active) return;
         const nextMap: Record<string, string> = {};
         snap.docs.forEach((d) => {

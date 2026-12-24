@@ -31,6 +31,7 @@ import type {
   LoanInstallment,
   LoanType,
 } from './types';
+import { tenantScoped } from '@/lib/tenantFirestore';
 const MAX_PAGE_SIZE = 100;
 
 type FirestoreCursor = QueryDocumentSnapshot | null;
@@ -59,7 +60,7 @@ export const loanService = {
     if (params?.status) constraints.unshift(where('status', '==', params.status));
     if (params?.month) constraints.unshift(where('month', '==', params.month));
     if (params?.cursor) constraints.push(startAfter(params.cursor));
-    const q = query(employeeLoansRef(), ...constraints);
+    const q = query(tenantScoped(employeeLoansRef()), ...constraints);
     const snap = await getDocs(q);
     const items = snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeLoan));
     const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
@@ -99,7 +100,7 @@ export const loanService = {
     if (!isConfigured) return [];
     try {
       const q = query(
-        employeeLoansRef(),
+        tenantScoped(employeeLoansRef()),
         where('employeeId', '==', employeeId),
         orderBy('createdAt', 'desc'),
       );
@@ -107,7 +108,7 @@ export const loanService = {
       return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeLoan));
     } catch {
       const q = query(
-        employeeLoansRef(),
+        tenantScoped(employeeLoansRef()),
         where('employeeId', '==', employeeId),
       );
       const snap = await getDocs(q);
@@ -132,14 +133,14 @@ export const loanService = {
     if (!isConfigured) return [];
     try {
       const q = query(
-        employeeLoansRef(),
+        tenantScoped(employeeLoansRef()),
         where('loanType', '==', loanType),
         orderBy('createdAt', 'desc'),
       );
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeLoan));
     } catch {
-      const q = query(employeeLoansRef(), where('loanType', '==', loanType));
+      const q = query(tenantScoped(employeeLoansRef()), where('loanType', '==', loanType));
       const snap = await getDocs(q);
       const results = snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeLoan));
       results.sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
@@ -150,7 +151,7 @@ export const loanService = {
   async getByMonth(month: string): Promise<FirestoreEmployeeLoan[]> {
     if (!isConfigured) return [];
     const q = query(
-      employeeLoansRef(),
+      tenantScoped(employeeLoansRef()),
       where('month', '==', month),
     );
     const snap = await getDocs(q);
@@ -161,14 +162,14 @@ export const loanService = {
     if (!isConfigured) return [];
     try {
       const q = query(
-        employeeLoansRef(),
+        tenantScoped(employeeLoansRef()),
         where('finalStatus', '==', 'pending'),
         orderBy('createdAt', 'desc'),
       );
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeLoan));
     } catch {
-      const q = query(employeeLoansRef(), where('finalStatus', '==', 'pending'));
+      const q = query(tenantScoped(employeeLoansRef()), where('finalStatus', '==', 'pending'));
       const snap = await getDocs(q);
       const results = snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeLoan));
       results.sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
@@ -179,7 +180,7 @@ export const loanService = {
   async getActive(): Promise<FirestoreEmployeeLoan[]> {
     if (!isConfigured) return [];
     const q = query(
-      employeeLoansRef(),
+      tenantScoped(employeeLoansRef()),
       where('status', '==', 'active'),
     );
     const snap = await getDocs(q);
@@ -259,7 +260,7 @@ export const loanService = {
   async getActiveInstallments(employeeId: string): Promise<LoanInstallment[]> {
     if (!isConfigured) return [];
     const q = query(
-      employeeLoansRef(),
+      tenantScoped(employeeLoansRef()),
       where('employeeId', '==', employeeId),
       where('status', '==', 'active'),
     );
