@@ -499,7 +499,7 @@ export const QualityLineSamples: React.FC = () => {
             }]
             : []),
         autoInspectorDistribution: false,
-        sampleCount: row.sampleCount,
+        sampleCount: totalLinePullSampleCount(row),
         additionalSampleCount: row.additionalSampleCount || 0,
         rejectLimit: row.rejectLimit ?? policies.lineSampleRejectLimit,
         defects: detailed.defects || [],
@@ -543,7 +543,7 @@ export const QualityLineSamples: React.FC = () => {
     }
     setSaving(true);
     try {
-      await qualitySampleService.updatePendingPull(editDraft.id, {
+      await qualitySampleService.savePullEdit(editDraft.id, {
         date: editDraft.date,
         slotKey: slot.slotKey,
         startTime: slot.startTime,
@@ -566,12 +566,6 @@ export const QualityLineSamples: React.FC = () => {
         defects: editDraft.defects,
         decisionMode: editDraft.decisionMode,
       });
-      await qualitySampleService.savePullEdit(
-        editDraft.id,
-        editDraft.defects,
-        editDraft.rejectLimit,
-        editDraft.decisionMode,
-      );
       toast.success('تم حفظ تعديلات السحبة بنجاح.');
       const dateChanged = date !== editDraft.date;
       setDate(editDraft.date);
@@ -785,9 +779,9 @@ export const QualityLineSamples: React.FC = () => {
     }]),
   ] : [];
   const editStation = editDraft ? editStations.find((station) => station.id === editDraft.stationId) : undefined;
-  const editStationInspectorName = editStation?.defaultInspectorName
+  const editStationInspectorName = editDraft?.inspectorName
+    || editStation?.defaultInspectorName
     || technicians.find((technician) => technician.id === editStation?.defaultInspectorTechnicianId)?.name
-    || editDraft?.inspectorName
     || '';
   const editTotalSamples = editDraft?.sampleCount || 0;
   const editDefectTotal = editDraft?.defects.reduce((sum, defect) => sum + defect.count, 0) || 0;

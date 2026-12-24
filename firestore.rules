@@ -2229,10 +2229,15 @@ service cloud.firestore {
         || pl_hasErpPermission('quality.approve');
     }
 
+    // Takes the loaded permission map: one role lookup keeps batched pull edits inside the 1000-expression limit.
+    function pl_qualityReopenGranted(p) {
+      return pl_rolePermTrue(p, 'quality.records.reopen')
+        || pl_rolePermTrue(p, 'quality.approve');
+    }
+
     function pl_qualityCanReopen() {
       return pl_isSuperAdmin()
-        || pl_hasErpPermission('quality.records.reopen')
-        || pl_hasErpPermission('quality.approve');
+        || (pl_rolePermMapOk() && pl_qualityReopenGranted(pl_currentRoleDoc().data.permissions));
     }
 
     function pl_qualityCanManage() {
@@ -2453,27 +2458,23 @@ service cloud.firestore {
         || pl_hasErpPermission('quality.settings.manage');
     }
 
-    function pl_qualityPermissionAbsent(permissionKey) {
-      return exists(pl_currentRolePath())
-        && pl_roleBelongsToTenant()
-        && !(permissionKey in pl_currentRoleDoc().data.permissions);
-    }
-
     // Explicit false on quality.defects.record denies the write.
     // A role created before that key existed still records defects through the inspect keys.
+    function pl_qualityRecordDefectsGranted(p) {
+      return 'quality.defects.record' in p
+        ? p['quality.defects.record'] == true
+        : (
+          pl_rolePermTrue(p, 'quality.inspect')
+          || pl_rolePermTrue(p, 'quality.pallets.inspect')
+          || pl_rolePermTrue(p, 'quality.samples.inspect')
+          || pl_rolePermTrue(p, 'quality.finalInspection.inspect')
+          || pl_rolePermTrue(p, 'quality.ipqc.inspect')
+        );
+    }
+
     function pl_qualityCanRecordDefects() {
       return pl_isSuperAdmin()
-        || pl_hasErpPermission('quality.defects.record')
-        || (
-          pl_qualityPermissionAbsent('quality.defects.record')
-          && (
-            pl_hasErpPermission('quality.inspect')
-            || pl_hasErpPermission('quality.pallets.inspect')
-            || pl_hasErpPermission('quality.samples.inspect')
-            || pl_hasErpPermission('quality.finalInspection.inspect')
-            || pl_hasErpPermission('quality.ipqc.inspect')
-          )
-        );
+        || (pl_rolePermMapOk() && pl_qualityRecordDefectsGranted(pl_currentRoleDoc().data.permissions));
     }
 
     function pl_qualityRead() {
@@ -2518,7 +2519,22 @@ service cloud.firestore {
     function pl_qualityLineDefectOpen(pullId) {
       let parent = get(/databases/$(database)/documents/quality_line_sample_pulls/$(pullId)).data;
       return parent.tenantId == request.resource.data.tenantId
-        && parent.status != 'completed';
+        && (parent.status != 'completed' || pl_qualityCanReopen());
+    }
+
+    // Correcting a recorded pull in place. Same permission as reopening it.
+    function pl_qualityCompletedLinePullEdit() {
+      return resource.data.status == 'completed'
+        && request.resource.data.status == 'completed'
+        && pl_qualityCanReopen()
+        && pl_qualityCanInspect()
+        && request.resource.data.updatedByUid == request.auth.uid
+        && pl_qualityLinePullInspectorUnchangedOrAssigned()
+        && (
+          ('additionalInspectorEmployeeId' in resource.data
+            && request.resource.data.additionalInspectorEmployeeId == resource.data.additionalInspectorEmployeeId)
+          || pl_qualityExtraInspectorOk()
+        );
     }
 
     // Admin transfer/copy of completed pulls must keep status + defects intact.
@@ -2541,7 +2557,7 @@ service cloud.firestore {
       let parent = get(/databases/$(database)/documents/quality_line_sample_pulls/$(pullId)).data;
       return parent.tenantId == resource.data.tenantId
         && (
-          (parent.status != 'completed' && pl_qualityCanRecordDefects())
+          (pl_qualityCanRecordDefects() && (parent.status != 'completed' || pl_qualityCanReopen()))
           || pl_qualityCanDelete()
         );
     }
@@ -2683,6 +2699,7 @@ service cloud.firestore {
             && request.resource.data.additionalInspectorEmployeeId == resource.data.additionalInspectorEmployeeId)
           || pl_qualityExtraInspectorOk()
         ))
+        || pl_qualityCompletedLinePullEdit()
         || (resource.data.status == 'completed' && request.resource.data.status == 'pending' && pl_qualityCanReopen() && request.resource.data.reopenReason is string && request.resource.data.reopenedByUid == request.auth.uid && request.resource.data.inspectorEmployeeId == resource.data.inspectorEmployeeId && request.resource.data.inspectorName == resource.data.inspectorName)
       );
       allow delete: if pl_qualityRead() && pl_qualityCanDelete();
