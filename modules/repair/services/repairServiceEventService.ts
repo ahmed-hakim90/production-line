@@ -8,6 +8,7 @@ import {
   type Transaction,
 } from 'firebase/firestore';
 import { db, isConfigured } from '../../auth/services/firebase';
+import { tenantScoped } from '../../../lib/tenantFirestore';
 import { REPAIR_JOBS_COLLECTION, REPAIR_SERVICE_EVENTS_SUBCOLLECTION } from '../collections';
 import { stripUndefinedDeep } from '../lib/stripUndefinedDeep';
 import { REPAIR_DOMAIN_EVENT_VERSION } from '../utils/repairDomainEvents';
@@ -52,7 +53,10 @@ export const repairServiceEventService = {
     if (!isConfigured || !jobId) return [];
     try {
       const jobRef = doc(db, REPAIR_JOBS_COLLECTION, jobId);
-      const q = query(collection(jobRef, REPAIR_SERVICE_EVENTS_SUBCOLLECTION), orderBy('at', 'desc'));
+      const q = query(
+        tenantScoped(collection(jobRef, REPAIR_SERVICE_EVENTS_SUBCOLLECTION)),
+        orderBy('at', 'desc'),
+      );
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() } as RepairServiceEvent));
     } catch (error: unknown) {

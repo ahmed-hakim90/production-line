@@ -10,6 +10,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db } from '@/services/firebase';
+import { tenantScoped } from '@/lib/tenantFirestore';
 import {
   calculateAqlDecision,
   lookupAqlPlan,
@@ -46,13 +47,13 @@ const palletIdFor = (tenantId: string, lineId: string, date: string, palletNumbe
 const defectsRef = (palletId: string) => qmsChildCollection(QMS_COLLECTIONS.PALLETS, palletId, 'defects');
 
 async function loadDefects(palletId: string): Promise<QualityDefectLine[]> {
-  const snap = await getDocs(defectsRef(palletId));
+  const snap = await getDocs(tenantScoped(defectsRef(palletId)));
   return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as QualityDefectLine);
 }
 
 async function replaceDefects(palletId: string, tenantId: string, defects: QualityDefectLine[]): Promise<void> {
   requireQualityDb();
-  const existing = await getDocs(defectsRef(palletId));
+  const existing = await getDocs(tenantScoped(defectsRef(palletId)));
   const batch = writeBatch(db);
   existing.docs.forEach((item) => batch.delete(item.ref));
   defects.forEach((defect) => {
@@ -319,7 +320,7 @@ export const qualityPalletService = {
     assertQualityPermission('quality.records.delete');
     const pallet = await readQualityDoc<QualityPallet>(QMS_COLLECTIONS.PALLETS, id);
     assertQualityTenant(pallet.tenantId);
-    const defects = await getDocs(defectsRef(id));
+    const defects = await getDocs(tenantScoped(defectsRef(id)));
     const batch = writeBatch(db);
     defects.docs.forEach((item) => batch.delete(item.ref));
     batch.delete(qmsDoc(QMS_COLLECTIONS.PALLETS, id));

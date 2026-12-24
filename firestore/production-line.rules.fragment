@@ -68,12 +68,16 @@
         && request.resource.data.tenantId == pl_currentUserDoc().data.tenantId;
     }
 
-    /** During migration, docs may lack tenantId; treat as single-tenant legacy (backfill tenantId for strict multi-tenant isolation). */
+    /**
+     * Tenant match for reads and deletes. `list` never passes on `resource == null`, and a missing
+     * tenantId never matches: accepting docs without the field let any query that did not filter
+     * by tenantId return every tenant's docs. So list queries must include
+     * `where('tenantId', '==', …)`. Lookups of docs that do not exist yet are allowed.
+     */
     function pl_sameTenantOrLegacyRead() {
       return pl_isActiveUser()
         && (
-          resource == null
-          || !('tenantId' in resource.data)
+          (request.method != 'list' && resource == null)
           || resource.data.tenantId == pl_currentUserDoc().data.tenantId
         );
     }
@@ -586,11 +590,8 @@
     }
 
     /**
-     * Gradual hardening (after backfillTenantId / data audit):
-     * 1. Ensure all business docs in production have tenantId set.
-     * 2. Replace pl_sameTenantOrLegacyRead with sameTenant on read for pl_isErpBusinessCollection.
-     * 3. Replace pl_sameTenantOrLegacyUpdate with pl_sameTenantUpdate where legacy reads are no longer needed.
-     * 4. Keep payroll_* on legacy helpers until those collections are fully migrated.
+     * Gradual hardening: reads are strict since Dec 2026 (audit found no business doc without tenantId).
+     * Still open: replace pl_sameTenantOrLegacyUpdate with pl_sameTenantUpdate where legacy reads are no longer needed.
      */
 
     function pl_isErpBusinessCollection(coll) {
@@ -619,18 +620,6 @@
         'production_routing_plans', 'production_routing_steps',
         'supply_cycles', 'supply_cycle_waste_lines',
         'entity_code_counters', 'entity_code_claims', 'inventory_counters'
-      ];
-    }
-
-    /** HR members of pl_isErpBusinessCollection: reads must match the tenant strictly. */
-    function pl_isStrictTenantReadCollection(coll) {
-      return coll in [
-        'employees', 'departments', 'job_positions', 'shifts', 'hr_settings',
-        'penalty_rules', 'late_rules', 'allowance_types',
-        'attendance_raw_logs', 'attendance_logs', 'attendance_records',
-        'attendance_monthly_summaries', 'attendance_import_history',
-        'employee_allowances', 'employee_performance', 'employee_bonuses',
-        'vehicles', 'approval_settings'
       ];
     }
 
@@ -872,7 +861,8 @@
       );
       allow list: if pl_authSignedIn() && (
         pl_isSuperAdmin()
-        || (pl_isActiveUser() && (pl_hasErpPermission('users.manage') || pl_hasErpPermission('roles.manage')))
+        || (pl_isActiveUser() && resource.data.tenantId == pl_currentUserDoc().data.tenantId
+          && (pl_hasErpPermission('users.manage') || pl_hasErpPermission('roles.manage')))
       );
       // Self-create is pending-only (least privilege). Privileged roleId/isActive
       // must be written by Admin SDK (adminCreateUser / bootstrapTenantAdmin / approve).
@@ -982,8 +972,9 @@
       allow update, delete: if false;
     }
 
+    // Change details carry no tenantId and no screen reads them, so tenants cannot list them.
     match /audit_logs/{docId}/{subPath=**} {
-      allow read: if pl_isActiveUser();
+      allow read: if pl_isSuperAdmin();
       allow write: if false;
     }
 
@@ -1080,16 +1071,24 @@
     }
 
     match /user_presence/{userId} {
-      allow read: if pl_hasErpPermission('activityLog.view') || pl_hasErpPermission('roles.manage');
+      allow read: if pl_isSuperAdmin()
+        || (pl_sameTenantOrLegacyRead()
+          && (pl_hasErpPermission('activityLog.view') || pl_hasErpPermission('roles.manage')));
       allow create, update, delete: if pl_isPresenceOwner(userId);
     }
 
     match /user_devices/{tokenId} {
-      allow read: if pl_authSignedIn()
-        && (resource.data.userId == request.auth.uid || pl_hasErpPermission('roles.manage'));
+      // Device docs carry no tenantId; the owner's user doc decides which tenant's admins may reach them.
+      function deviceOwnerInMyTenant() {
+        return get(/databases/$(database)/documents/users/$(resource.data.userId)).data.tenantId
+          == pl_currentUserDoc().data.tenantId;
+      }
+      allow read: if pl_authSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if pl_hasErpPermission('roles.manage') && deviceOwnerInMyTenant();
       allow create: if pl_authSignedIn() && request.resource.data.userId == request.auth.uid;
       allow update, delete: if pl_authSignedIn()
-        && (resource.data.userId == request.auth.uid || pl_hasErpPermission('roles.manage'));
+        && (resource.data.userId == request.auth.uid
+          || (pl_hasErpPermission('roles.manage') && deviceOwnerInMyTenant()));
     }
 
     match /payroll_months/{monthId} {
@@ -1622,12 +1621,7 @@
 
     match /production_report_uniques/{docId} {
       allow read: if pl_isActiveUser()
-        && (
-          !exists(/databases/$(database)/documents/production_report_uniques/$(docId))
-          || !('tenantId' in resource.data)
-          || resource.data.tenantId == pl_currentUserDoc().data.tenantId
-          || pl_isSuperAdmin()
-        );
+        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
       allow create: if pl_isActiveUser()
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk());
       allow update: if pl_isActiveUser()
@@ -3154,16 +3148,8 @@
     }
 
     match /{coll}/{docId} {
-      allow get: if !pl_isSpecialHrWorkflowCollection(coll) && pl_isErpBusinessCollection(coll)
-        && (
-          (pl_isStrictTenantReadCollection(coll) ? pl_sameTenantGet() : pl_sameTenantOrLegacyRead())
-          || pl_isSuperAdmin()
-        );
-      allow list: if !pl_isSpecialHrWorkflowCollection(coll) && pl_isErpBusinessCollection(coll)
-        && (
-          (pl_isStrictTenantReadCollection(coll) ? pl_sameTenantList() : pl_sameTenantOrLegacyRead())
-          || pl_isSuperAdmin()
-        );
+      allow read: if !pl_isSpecialHrWorkflowCollection(coll) && pl_isErpBusinessCollection(coll)
+        && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
       allow create: if !pl_isSpecialHrWorkflowCollection(coll) && pl_isErpBusinessCollection(coll)
         && (pl_sameTenantOrLegacyWrite() || pl_superAdminTenantScopedCreateOk())
         && pl_validSearchPrefixes()

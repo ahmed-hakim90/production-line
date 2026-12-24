@@ -252,17 +252,6 @@ export const pushService = {
       });
     });
   },
-
-  async listEmployeeTokens(employeeId: string): Promise<string[]> {
-    if (!employeeId) return [];
-    const q = query(
-      collection(db, DEVICE_COLLECTION),
-      where('employeeId', '==', employeeId),
-      where('enabled', '==', true),
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => String((d.data() as any).token || '')).filter(Boolean);
-  },
 };
 
 export const registerFCMToken = pushService.registerDevice.bind(pushService);
