@@ -7,12 +7,13 @@ import {
   getDocs,
   limit,
   orderBy,
-  query,
   serverTimestamp,
   where,
   writeBatch,
 } from 'firebase/firestore';
 import { db, isConfigured } from '../../auth/services/firebase';
+import { getCurrentTenantId } from '@/lib/currentTenant';
+import { tenantQuery } from '@/lib/tenantFirestore';
 
 export type SupervisorAssignmentAction = 'assign' | 'unassign' | 'change';
 export type HistoryPeriod = 'today' | 'yesterday';
@@ -170,9 +171,9 @@ const getLineRef = async (lineId: string): Promise<ReturnType<typeof doc> | null
 export const supervisorDistributionService = {
   async fetchLines(): Promise<SupervisorDistributionLine[]> {
     if (!isConfigured) return [];
-    let snap = await getDocs(collection(db, LINES_COLLECTION));
+    let snap = await getDocs(tenantQuery(db, LINES_COLLECTION));
     if (snap.empty) {
-      snap = await getDocs(collection(db, LINES_COLLECTION_LEGACY));
+      snap = await getDocs(tenantQuery(db, LINES_COLLECTION_LEGACY));
     }
     const lines = snap.docs
       .map((item) => toLineModel(item.id, item.data() as Record<string, unknown>))
@@ -180,7 +181,7 @@ export const supervisorDistributionService = {
     const missingAssignments = lines.some((line) => !line.currentSupervisorId);
     if (!missingAssignments || lines.length === 0) return lines;
 
-    const legacySnap = await getDocs(collection(db, LEGACY_ASSIGNMENTS_COLLECTION));
+    const legacySnap = await getDocs(tenantQuery(db, LEGACY_ASSIGNMENTS_COLLECTION));
     if (legacySnap.empty) return lines;
 
     const today = todayYmd();
@@ -211,7 +212,7 @@ export const supervisorDistributionService = {
   async fetchSupervisors(): Promise<SupervisorDistributionSupervisor[]> {
     if (!isConfigured) return [];
     const snap = await getDocs(
-      query(collection(db, SUPERVISORS_COLLECTION), where('isActive', '==', true)),
+      tenantQuery(db, SUPERVISORS_COLLECTION, where('isActive', '==', true)),
     );
     return snap.docs
       .map((item) => toSupervisorModel(item.id, item.data() as Record<string, unknown>))
@@ -251,6 +252,7 @@ export const supervisorDistributionService = {
 
     const logRef = doc(collection(db, LOG_COLLECTION));
     batch.set(logRef, {
+      tenantId: getCurrentTenantId(),
       lineId,
       lineName,
       supervisorId: nextSupervisorId,
@@ -296,6 +298,7 @@ export const supervisorDistributionService = {
 
       const logRef = doc(collection(db, LOG_COLLECTION));
       batch.set(logRef, {
+        tenantId: getCurrentTenantId(),
         lineId,
         lineName: line.name,
         supervisorId: nextSupervisorId,
@@ -336,8 +339,9 @@ export const supervisorDistributionService = {
 
     const { from, to } = buildDateRange(input.period, input.referenceDate);
     const snap = await getDocs(
-      query(
-        collection(db, LOG_COLLECTION),
+      tenantQuery(
+        db,
+        LOG_COLLECTION,
         where('lineId', '==', lineId),
         where('assignedAt', '>=', from),
         where('assignedAt', '<=', to),
@@ -352,6 +356,7 @@ export const supervisorDistributionService = {
     if (!isConfigured) return;
     await addDoc(collection(db, LOG_COLLECTION), {
       ...input,
+      tenantId: getCurrentTenantId(),
       assignedAt: serverTimestamp(),
     });
   },

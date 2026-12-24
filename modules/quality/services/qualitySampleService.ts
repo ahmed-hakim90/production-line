@@ -1,5 +1,6 @@
 import { addDoc, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from '@/services/firebase';
+import { tenantScoped } from '@/lib/tenantFirestore';
 import { assertIsoDate, assertRequiredText, assertSampleCount, resolveLinePullDecision, totalLinePullSampleCount, validateAdditionalInspectorAssignments } from '../domain/samples';
 import { assertSectorMatch, type QualitySector } from '../domain/sector';
 import { localTimeHm } from '../domain/time';
@@ -27,7 +28,7 @@ import {
 } from './qualityGateway';
 
 async function loadSampleDefects(parentCollection: string, parentId: string): Promise<QualityDefectLine[]> {
-  const snap = await getDocs(qmsChildCollection(parentCollection, parentId, 'defects'));
+  const snap = await getDocs(tenantScoped(qmsChildCollection(parentCollection, parentId, 'defects')));
   return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as QualityDefectLine);
 }
 
@@ -63,7 +64,7 @@ async function replaceChildDefects(
   defects: QualityDefectLine[],
   parentPatch?: Record<string, unknown>,
 ) {
-  const existing = await getDocs(qmsChildCollection(parentCollection, parentId, 'defects'));
+  const existing = await getDocs(tenantScoped(qmsChildCollection(parentCollection, parentId, 'defects')));
   const batch = writeBatch(db);
   existing.docs.forEach((item) => batch.delete(item.ref));
   const grouped = new Map<string, QualityDefectLine>();
@@ -510,7 +511,7 @@ export const qualitySampleService = {
     const rejectLimit = input.rejectLimit;
     const decisionMode = input.decisionMode || 'auto';
     const palletRejected = resolveLinePullDecision(defectCount, rejectLimit, decisionMode);
-    const existingDefects = await getDocs(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defects'));
+    const existingDefects = await getDocs(tenantScoped(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defects')));
     if (defectCount > 0 || existingDefects.size > 0) assertQualityPermission('quality.defects.record');
     const actor = currentQualityActor();
     await replaceChildDefects(QMS_COLLECTIONS.LINE_PULLS, id, pull.tenantId, input.defects, {
@@ -549,7 +550,7 @@ export const qualitySampleService = {
     const defectCount = defects.reduce((sum, defect) => sum + defect.count, 0);
     const inspectedCount = totalLinePullSampleCount(pull);
     if (defectCount > inspectedCount) throw new Error('عدد العيوب لا يمكن أن يتجاوز إجمالي العينات المفحوصة.');
-    const existingDefects = await getDocs(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defects'));
+    const existingDefects = await getDocs(tenantScoped(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defects')));
     if (defectCount > 0 || existingDefects.size > 0) assertQualityPermission('quality.defects.record');
     const actor = currentQualityActor();
     await replaceChildDefects(QMS_COLLECTIONS.LINE_PULLS, id, pull.tenantId, defects, {
@@ -585,7 +586,7 @@ export const qualitySampleService = {
   async deletePull(id: string): Promise<void> {
     assertQualityPermission('quality.records.delete');
     await readQualityDoc(QMS_COLLECTIONS.LINE_PULLS, id);
-    const defects = await getDocs(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defects'));
+    const defects = await getDocs(tenantScoped(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defects')));
     const batch = writeBatch(db);
     defects.docs.forEach((item) => batch.delete(item.ref));
     batch.delete(qmsDoc(QMS_COLLECTIONS.LINE_PULLS, id));

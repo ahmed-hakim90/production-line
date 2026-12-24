@@ -1341,6 +1341,14 @@
       ]
     },
     {
+      "collectionGroup": "service_events",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tenantId", "order": "ASCENDING" },
+        { "fieldPath": "at", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "supervisor_line_assignments",
       "queryScope": "COLLECTION",
       "fields": [
