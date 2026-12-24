@@ -67,6 +67,10 @@ const seed = async () => {
       'repair.branches.manage': true,
     },
   });
+  await set('roles', 'tenantA-repair-treasury-branch-role', {
+    tenantId: 'tenantA',
+    permissions: { 'repair.treasury.view': true },
+  });
   await set('roles', 'tenantA-repair-reception-role', {
     tenantId: 'tenantA',
     permissions: {
@@ -257,6 +261,14 @@ const seed = async () => {
     isActive: true,
     isSuperAdmin: false,
     roleId: 'tenantA-repair-treasury-admin-role',
+  });
+  await set('users', 'userARepairTreasuryBranch', {
+    tenantId: 'tenantA',
+    isActive: true,
+    isSuperAdmin: false,
+    roleId: 'tenantA-repair-treasury-branch-role',
+    repairBranchId: 'branchA',
+    repairBranchIds: ['branchA'],
   });
   await set('users', 'userAReception', {
     tenantId: 'tenantA',
@@ -1872,6 +1884,13 @@ await seed();
       status: 'submitted',
       submittedAt: '2026-12-20T10:00:00.000Z',
     });
+    await db.collection('repair_treasury_settlements').doc('settlement-a-incoming').set({
+      tenantId: 'tenantA',
+      fromBranchId: 'branchOther',
+      toBranchId: 'branchA',
+      status: 'submitted',
+      submittedAt: '2026-12-20T11:00:00.000Z',
+    });
     await db.collection('repair_treasury_settlements').doc('settlement-b').set({
       tenantId: 'tenantB',
       fromBranchId: 'branchB',
@@ -1893,6 +1912,19 @@ await seed();
       .limit(80)
       .get(),
   );
+  // Branch-scoped users must query by a branch they send from or receive into.
+  const branchTreasuryDb = testEnv.authenticatedContext('userARepairTreasuryBranch').firestore();
+  const settlementsBy = (field, branchId) => {
+    let q = branchTreasuryDb.collection('repair_treasury_settlements').where('tenantId', '==', 'tenantA');
+    if (field) q = q.where(field, '==', branchId);
+    return q.orderBy('submittedAt', 'desc').limit(80).get();
+  };
+  const sent = await assertSucceeds(settlementsBy('fromBranchId', 'branchA'));
+  const received = await assertSucceeds(settlementsBy('toBranchId', 'branchA'));
+  assert.deepEqual(sent.docs.map((row) => row.id), ['settlement-a']);
+  assert.deepEqual(received.docs.map((row) => row.id), ['settlement-a-incoming']);
+  await assertFails(settlementsBy('fromBranchId', 'branchOther'));
+  await assertFails(settlementsBy());
   await assertFails(treasuryAdminDb.collection('repair_treasury_settlements').doc('settlement-b').get());
   await assertFails(operatorDb.collection('repair_treasury_settlements').doc('settlement-a').get());
   await assertFails(
