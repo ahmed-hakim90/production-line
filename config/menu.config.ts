@@ -91,8 +91,9 @@ const badgeSources = {
   },
   draftPayroll: async (): Promise<number> => {
     const { payrollMonthsRef } = await import('../modules/hr/payroll/collections');
+    const { tenantScoped } = await import('../lib/tenantFirestore');
     const { getDocs, query, where } = await import('firebase/firestore');
-    const q = query(payrollMonthsRef(), where('status', '==', 'draft'));
+    const q = query(tenantScoped(payrollMonthsRef()), where('status', '==', 'draft'));
     return (await getDocs(q)).size;
   },
   rawMaterialWarehouseAlerts: async (): Promise<number> => {

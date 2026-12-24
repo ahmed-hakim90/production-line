@@ -42,6 +42,7 @@ import { LEAVE_TYPE_LABELS } from '../types';
 import { formatNumber } from '../../../utils/calculations';
 import { useRegisterModalOpener } from '../../../components/modal-manager/useRegisterModalOpener';
 import { MODAL_KEYS } from '../../../components/modal-manager/modalKeys';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 type ProfileTab = 'overview' | 'hierarchy' | 'attendance' | 'payroll' | 'financials' | 'leaves' | 'loans' | 'production';
 
@@ -653,14 +654,14 @@ export const EmployeeProfile: React.FC = () => {
       try {
         const [emp, deptSnap, posSnap, shiftSnap, vehiclesList, allowances, deductions, loansList, alTypeSnap] = await Promise.all([
           employeeService.getById(id),
-          getDocs(departmentsRef()),
-          getDocs(jobPositionsRef()),
-          getDocs(shiftsRef()),
+          getDocs(tenantScoped(departmentsRef())),
+          getDocs(tenantScoped(jobPositionsRef())),
+          getDocs(tenantScoped(shiftsRef())),
           vehicleService.getAll(),
           employeeAllowanceService.getByEmployee(id),
           employeeDeductionService.getByEmployee(id),
           loanService.getByEmployee(id),
-          getDocs(allowanceTypesRef()),
+          getDocs(tenantScoped(allowanceTypesRef())),
         ]);
         if (cancelled) return;
         setEmployee(emp ?? null);
@@ -717,7 +718,7 @@ export const EmployeeProfile: React.FC = () => {
             employeeDeductionService.getByEmployee(id).then((list) => {
               if (!cancelled) setEmpDeductions(list);
             }),
-            getDocs(allowanceTypesRef()).then((snap) => {
+            getDocs(tenantScoped(allowanceTypesRef())).then((snap) => {
               if (!cancelled) setAllowanceTypes(snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreAllowanceType)));
             }),
             loanService.getByEmployee(id).then((list) => {

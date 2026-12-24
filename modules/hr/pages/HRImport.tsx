@@ -18,6 +18,7 @@ import { JOB_LEVEL_LABELS } from '../types';
 import { downloadHRTemplate } from '@/utils/downloadTemplates';
 import { useJobsStore } from '../../../components/background-jobs/useJobsStore';
 import { vehicleService } from '../vehicleService';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 type ImportStep = 'upload' | 'preview' | 'importing' | 'done';
 type PreviewTab = 'employees' | 'departments' | 'positions';
@@ -86,10 +87,10 @@ export const HRImport: React.FC = () => {
       setLookupsLoading(true);
       try {
         const [deptSnap, posSnap, shiftSnap, empSnap, vehicleList] = await Promise.all([
-          getDocs(departmentsRef()),
-          getDocs(jobPositionsRef()),
-          getDocs(shiftsRef()),
-          getDocs(employeesRef()),
+          getDocs(tenantScoped(departmentsRef())),
+          getDocs(tenantScoped(jobPositionsRef())),
+          getDocs(tenantScoped(shiftsRef())),
+          getDocs(tenantScoped(employeesRef())),
           vehicleService.getAll(),
         ]);
         setLookups({

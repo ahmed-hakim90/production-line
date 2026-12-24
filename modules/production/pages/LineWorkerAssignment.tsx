@@ -41,6 +41,7 @@ import {
   invalidatePageDataCache,
   peekPageDataCache,
 } from '../../shared/lib/pageDataCache';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 const WORKER_POSITION_KEYWORDS = ['عامل انتاج', 'عامل إنتاج', 'عامل الانتاج', 'عامل الإنتاج'];
 
@@ -143,7 +144,7 @@ export const LineWorkerAssignment: React.FC = () => {
   useEffect(() => {
     (async () => {
       try {
-        const [deptSnap, posSnap] = await Promise.all([getDocs(departmentsRef()), getDocs(jobPositionsRef())]);
+        const [deptSnap, posSnap] = await Promise.all([getDocs(tenantScoped(departmentsRef())), getDocs(tenantScoped(jobPositionsRef()))]);
         setDepartments(deptSnap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreDepartment)));
         setJobPositions(posSnap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreJobPosition)));
       } catch (e) {

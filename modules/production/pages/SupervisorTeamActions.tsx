@@ -85,6 +85,7 @@ import {
   fetchCachedPageData,
   peekPageDataCache,
 } from '../../shared/lib/pageDataCache';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 type PageTab = 'create' | 'approvals' | 'history';
 type SupervisorTeamPageData = {
@@ -691,8 +692,8 @@ export const SupervisorTeamActions: React.FC = () => {
             productionLineWorkerAssignmentService.getAll(),
             supervisorLineAssignmentService.getActiveByDate(today),
             lineService.getAll(),
-            getDocs(departmentsRef()),
-            getDocs(jobPositionsRef()),
+            getDocs(tenantScoped(departmentsRef())),
+            getDocs(tenantScoped(jobPositionsRef())),
             getLeaveTypesFromConfig(),
             getLeaveReasonsFromConfig(),
           ]);

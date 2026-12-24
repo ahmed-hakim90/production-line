@@ -71,6 +71,7 @@ import { getConfigModule } from '../config';
 import { attendanceProcessingService } from '@/modules/hr/attendance/services/attendanceProcessingService';
 import type { AttendanceRecord } from '@/modules/hr/attendance/types';
 import type { LeaveConfig, LeaveTypeDefinition } from '../config/types';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 const DEFAULT_BATCH_SIZE = 50;
 
@@ -106,19 +107,19 @@ async function fetchHRSettings(): Promise<FirestoreHRSettings | null> {
 
 async function fetchPenaltyRules(): Promise<FirestorePenaltyRule[]> {
   if (!isConfigured) return [];
-  const snap = await getDocs(query(penaltyRulesRef(), where('isActive', '==', true)));
+  const snap = await getDocs(query(tenantScoped(penaltyRulesRef()), where('isActive', '==', true)));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestorePenaltyRule));
 }
 
 async function fetchLateRules(): Promise<FirestoreLateRule[]> {
   if (!isConfigured) return [];
-  const snap = await getDocs(query(lateRulesRef(), orderBy('minutesFrom', 'asc')));
+  const snap = await getDocs(query(tenantScoped(lateRulesRef()), orderBy('minutesFrom', 'asc')));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreLateRule));
 }
 
 async function fetchAllowanceTypes(): Promise<FirestoreAllowanceType[]> {
   if (!isConfigured) return [];
-  const snap = await getDocs(query(allowanceTypesRef(), where('isActive', '==', true)));
+  const snap = await getDocs(query(tenantScoped(allowanceTypesRef()), where('isActive', '==', true)));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreAllowanceType));
 }
 
@@ -126,7 +127,7 @@ async function fetchAttendanceForMonth(month: string): Promise<FirestoreAttendan
   if (!isConfigured) return [];
   const { startDate, endDate } = getMonthDateRange(month);
   const q = query(
-    attendanceLogsRef(),
+    tenantScoped(attendanceLogsRef()),
     where('date', '>=', startDate),
     where('date', '<=', endDate),
     orderBy('date', 'asc'),
@@ -374,7 +375,7 @@ async function calculateEmployeePayroll(
 
 export async function getPayrollMonth(month: string): Promise<FirestorePayrollMonth | null> {
   if (!isConfigured) return null;
-  const q = query(payrollMonthsRef(), where('month', '==', month));
+  const q = query(tenantScoped(payrollMonthsRef()), where('month', '==', month));
   const snap = await getDocs(q);
   if (snap.empty) return null;
   return { id: snap.docs[0].id, ...snap.docs[0].data() } as FirestorePayrollMonth;
@@ -383,7 +384,7 @@ export async function getPayrollMonth(month: string): Promise<FirestorePayrollMo
 export async function getPayrollRecords(payrollMonthId: string): Promise<FirestorePayrollRecord[]> {
   if (!isConfigured) return [];
   const q = query(
-    payrollRecordsRef(),
+    tenantScoped(payrollRecordsRef()),
     where('payrollMonthId', '==', payrollMonthId),
     orderBy('employeeName', 'asc'),
   );
@@ -405,7 +406,7 @@ export async function getEmployeeLockedPayslip(
     if (!payrollMonth.id) return null;
     const recSnap = await getDocs(
       query(
-        payrollRecordsRef(),
+        tenantScoped(payrollRecordsRef()),
         where('payrollMonthId', '==', payrollMonth.id),
         where('employeeId', '==', employeeId),
         limit(1),
@@ -428,7 +429,7 @@ export async function getEmployeeLockedPayslip(
 
   const lockedMonthsSnap = await getDocs(
     query(
-      payrollMonthsRef(),
+      tenantScoped(payrollMonthsRef()),
       where('status', '==', 'locked'),
       orderBy('month', 'desc'),
       limit(24),
@@ -448,7 +449,7 @@ export async function getEmployeeLockedPayslip(
 async function deleteDraftRecords(payrollMonthId: string): Promise<number> {
   if (!isConfigured) return 0;
   const q = query(
-    payrollRecordsRef(),
+    tenantScoped(payrollRecordsRef()),
     where('payrollMonthId', '==', payrollMonthId),
   );
   const snap = await getDocs(q);
@@ -532,6 +533,7 @@ export async function generatePayroll(
     await deleteDraftRecords(payrollMonthId);
   } else {
     const docRef = await addDoc(payrollMonthsRef(), {
+      tenantId: getCurrentTenantId(),
       month,
       status: 'draft',
       totalEmployees: 0,

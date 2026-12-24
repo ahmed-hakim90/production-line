@@ -20,6 +20,7 @@ import { getCurrentMonth, getWorkingDaysForMonth, formatCost } from '../../../ut
 import { departmentsRef } from '../../hr/collections';
 import type { FirestoreDepartment } from '../../hr/types';
 import { getPayrollMonth, getPayrollRecords } from '../../hr/payroll/payrollEngine';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 export const CostCenterDistribution: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -148,7 +149,7 @@ export const CostCenterDistribution: React.FC = () => {
     let active = true;
     (async () => {
       try {
-        const snap = await getDocs(departmentsRef());
+        const snap = await getDocs(tenantScoped(departmentsRef()));
         if (!active) return;
         const nextMap: Record<string, string> = {};
         snap.docs.forEach((d) => {

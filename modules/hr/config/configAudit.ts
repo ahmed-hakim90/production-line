@@ -16,6 +16,7 @@ import type {
   HRConfigAuditAction,
   FirestoreHRConfigAuditLog,
 } from './types';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 export const hrConfigAuditService = {
   async log(
@@ -49,7 +50,7 @@ export const hrConfigAuditService = {
     if (!isConfigured) return [];
 
     const q = query(
-      hrConfigAuditLogsRef(),
+      tenantScoped(hrConfigAuditLogsRef()),
       where('module', '==', module),
       orderBy('timestamp', 'desc'),
       limit(maxResults),
@@ -62,7 +63,7 @@ export const hrConfigAuditService = {
     if (!isConfigured) return [];
 
     const q = query(
-      hrConfigAuditLogsRef(),
+      tenantScoped(hrConfigAuditLogsRef()),
       orderBy('timestamp', 'desc'),
       limit(maxResults),
     );

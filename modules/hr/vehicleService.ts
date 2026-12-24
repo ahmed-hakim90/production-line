@@ -13,6 +13,8 @@ import { vehiclesRef } from './collections';
 import { db } from '@/services/firebase';
 import { HR_COLLECTIONS } from './collections';
 import type { FirestoreVehicle } from './types';
+import { getCurrentTenantId } from '@/lib/currentTenant';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 const isConfigured = !!db;
 
@@ -20,11 +22,11 @@ export const vehicleService = {
   async getAll(): Promise<FirestoreVehicle[]> {
     if (!isConfigured) return [];
     try {
-      const q = query(vehiclesRef(), orderBy('createdAt', 'desc'));
+      const q = query(tenantScoped(vehiclesRef()), orderBy('createdAt', 'desc'));
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreVehicle));
     } catch {
-      const snap = await getDocs(vehiclesRef());
+      const snap = await getDocs(tenantScoped(vehiclesRef()));
       const results = snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreVehicle));
       results.sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
       return results;
@@ -41,6 +43,7 @@ export const vehicleService = {
   async create(data: Omit<FirestoreVehicle, 'id'>): Promise<string> {
     const ref = await addDoc(vehiclesRef(), {
       ...data,
+      tenantId: getCurrentTenantId(),
       createdAt: serverTimestamp(),
     });
     return ref.id;

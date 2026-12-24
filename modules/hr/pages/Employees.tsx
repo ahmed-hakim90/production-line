@@ -69,6 +69,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { normalizeFirestoreSearch, resolveFirestoreSearchKey } from '@/lib/firestoreSearch';
 import { DataPaginationFooter } from '@/src/components/erp/DataPaginationFooter';
 import { matchesEmployeeSearch, mergeEmployeeSearchResults } from '../utils/employeeSearch';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 const emptyForm: Omit<FirestoreEmployee, 'id' | 'createdAt'> = {
   name: '',
@@ -227,9 +228,9 @@ export const Employees: React.FC = () => {
     setDataLoading(true);
     try {
       const [deptSnap, posSnap, shiftSnap, vehiclesList] = await Promise.all([
-        getDocs(departmentsRef()),
-        getDocs(jobPositionsRef()),
-        getDocs(shiftsRef()),
+        getDocs(tenantScoped(departmentsRef())),
+        getDocs(tenantScoped(jobPositionsRef())),
+        getDocs(tenantScoped(shiftsRef())),
         vehicleService.getAll(),
       ]);
       setDepartments(deptSnap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreDepartment)));

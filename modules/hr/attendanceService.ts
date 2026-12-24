@@ -22,6 +22,8 @@ import type {
   ProcessedAttendanceRecord,
   ZKRawPunch,
 } from './types';
+import { getCurrentTenantId } from '@/lib/currentTenant';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 const CHUNK_SIZE = 400;
 
@@ -35,6 +37,7 @@ export const attendanceRawLogService = {
       chunk.forEach((row) => {
         const docRef = doc(attendanceRawLogsRef());
         batch.set(docRef, {
+          tenantId: getCurrentTenantId(),
           employeeCode: row.employeeCode,
           timestamp: row.timestamp,
           deviceId: row.deviceId,
@@ -59,6 +62,7 @@ export const attendanceLogService = {
       chunk.forEach((record) => {
         const docRef = doc(attendanceLogsRef());
         batch.set(docRef, {
+          tenantId: getCurrentTenantId(),
           employeeId: record.employeeId,
           date: record.date,
           shiftId: record.shiftId,
@@ -89,7 +93,7 @@ export const attendanceLogService = {
   ): Promise<FirestoreAttendanceLog[]> {
     if (!isConfigured) return [];
     const q = query(
-      attendanceLogsRef(),
+      tenantScoped(attendanceLogsRef()),
       where('employeeId', '==', employeeId),
       where('date', '>=', startDate),
       where('date', '<=', endDate),
@@ -105,6 +109,7 @@ export const attendanceImportHistoryService = {
     if (!isConfigured) return '';
     const ref = await addDoc(attendanceImportHistoryRef(), {
       ...entry,
+      tenantId: getCurrentTenantId(),
       importedAt: serverTimestamp(),
     });
     return ref.id;
@@ -112,7 +117,7 @@ export const attendanceImportHistoryService = {
 
   async getAll(): Promise<FirestoreAttendanceImportHistory[]> {
     if (!isConfigured) return [];
-    const q = query(attendanceImportHistoryRef(), orderBy('importedAt', 'desc'), limit(20));
+    const q = query(tenantScoped(attendanceImportHistoryRef()), orderBy('importedAt', 'desc'), limit(20));
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreAttendanceImportHistory));
   },
@@ -120,7 +125,7 @@ export const attendanceImportHistoryService = {
   async deleteByBatchId(batchId: string): Promise<{ deletedLogs: number; deletedRaw: number }> {
     if (!isConfigured) return { deletedLogs: 0, deletedRaw: 0 };
 
-    const logsQ = query(attendanceLogsRef(), where('processedBatchId', '==', batchId));
+    const logsQ = query(tenantScoped(attendanceLogsRef()), where('processedBatchId', '==', batchId));
     const logsSnap = await getDocs(logsQ);
     for (let i = 0; i < logsSnap.docs.length; i += CHUNK_SIZE) {
       const batch = writeBatch(db);
@@ -128,7 +133,7 @@ export const attendanceImportHistoryService = {
       await batch.commit();
     }
 
-    const rawQ = query(attendanceRawLogsRef(), where('importedBatchId', '==', batchId));
+    const rawQ = query(tenantScoped(attendanceRawLogsRef()), where('importedBatchId', '==', batchId));
     const rawSnap = await getDocs(rawQ);
     for (let i = 0; i < rawSnap.docs.length; i += CHUNK_SIZE) {
       const batch = writeBatch(db);
@@ -136,7 +141,7 @@ export const attendanceImportHistoryService = {
       await batch.commit();
     }
 
-    const historyQ = query(attendanceImportHistoryRef(), where('batchId', '==', batchId));
+    const historyQ = query(tenantScoped(attendanceImportHistoryRef()), where('batchId', '==', batchId));
     const historySnap = await getDocs(historyQ);
     if (!historySnap.empty) {
       const batch = writeBatch(db);

@@ -26,6 +26,7 @@ import { MODAL_KEYS } from '../../../components/modal-manager/modalKeys';
 import { buildDepartmentPositionHierarchy, getDirectReportCounts, wouldCreateManagerCycle } from '../utils/organizationHierarchy';
 import { useCachedPageLoad } from '../../shared/hooks/useCachedPageLoad';
 import { invalidatePageDataCache } from '../../shared/lib/pageDataCache';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 type OrgTab = 'departments' | 'positions' | 'employees' | 'shifts' | 'penalties' | 'lateRules' | 'allowances';
 
@@ -85,12 +86,12 @@ export const Organization: React.FC = () => {
     ORG_CACHE_KEY,
     async () => {
       const [dSnap, pSnap, sSnap, penSnap, lrSnap, alSnap] = await Promise.all([
-        getDocs(departmentsRef()),
-        getDocs(jobPositionsRef()),
-        getDocs(shiftsRef()),
-        getDocs(penaltyRulesRef()),
-        getDocs(lateRulesRef()),
-        getDocs(allowanceTypesRef()),
+        getDocs(tenantScoped(departmentsRef())),
+        getDocs(tenantScoped(jobPositionsRef())),
+        getDocs(tenantScoped(shiftsRef())),
+        getDocs(tenantScoped(penaltyRulesRef())),
+        getDocs(tenantScoped(lateRulesRef())),
+        getDocs(tenantScoped(allowanceTypesRef())),
       ]);
       return {
         departments: dSnap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreDepartment)),

@@ -43,6 +43,7 @@ import type {
 } from '../payroll/types';
 import { SmartFilterBar } from '@/src/components/erp/SmartFilterBar';
 import { DataPaginationFooter } from '@/src/components/erp/DataPaginationFooter';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -70,7 +71,7 @@ const EMPLOYMENT_TYPE_LABELS: Record<EmploymentType, string> = {
 async function loadPayrollEmployees(): Promise<PayrollEmployeeData[]> {
   const [employees, deptSnap] = await Promise.all([
     employeeService.getAll(),
-    getDocs(departmentsRef()),
+    getDocs(tenantScoped(departmentsRef())),
   ]);
 
   const deptMap = new Map<string, string>();

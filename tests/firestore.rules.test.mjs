@@ -1935,6 +1935,70 @@ await seed();
   await assertFails(treasuryAdminDb.collection('repair_pm_plans').doc('plan-a').delete());
 }
 
+/* HR data never crosses companies: lists must constrain tenantId, and no HR doc of another tenant is readable. */
+{
+  const hrCollections = [
+    'employees', 'departments', 'job_positions', 'shifts', 'hr_settings', 'penalty_rules', 'late_rules',
+    'allowance_types', 'attendance_raw_logs', 'attendance_logs', 'attendance_records',
+    'attendance_monthly_summaries', 'attendance_import_history', 'employee_allowances',
+    'employee_performance', 'employee_bonuses', 'vehicles', 'approval_settings',
+    'leave_requests', 'leave_balances', 'employee_loans', 'employee_deductions',
+    'approval_requests', 'approval_delegations', 'approval_audit_logs', 'hr_notifications',
+    'production_approval_requests',
+    'payroll_months', 'payroll_records', 'payroll_audit_logs', 'payroll_cost_summary', 'payroll_distributions',
+    'hr_config_modules', 'hr_config_audit_logs',
+  ];
+  const uid = 'userHrIsolationA';
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const adb = context.firestore();
+    await adb.collection('roles').doc('hr-isolation-role').set({
+      tenantId: 'tenantA',
+      permissions: {
+        'payroll.view': true, 'payroll.generate': true, 'leave.manage': true,
+        'approval.view': true, 'approval.manage': true, 'employeeDashboard.view': true,
+      },
+    });
+    await adb.collection('users').doc(uid).set({ tenantId: 'tenantA', roleId: 'hr-isolation-role', isActive: true });
+    await adb.collection('users').doc('userHrSuper').set({
+      tenantId: 'tenantA', roleId: 'hr-isolation-role', isActive: true, isSuperAdmin: true,
+    });
+    for (const coll of hrCollections) {
+      const base = { recipientUserId: uid, createdBy: uid, status: 'active', isolationProbe: true };
+      await adb.collection(coll).doc('hr-iso-a').set({ ...base, tenantId: 'tenantA' });
+      await adb.collection(coll).doc('hr-iso-b').set({ ...base, tenantId: 'tenantB' });
+      await adb.collection(coll).doc('hr-iso-none').set(base);
+    }
+  });
+
+  const hrDb = testEnv.authenticatedContext(uid).firestore();
+  const superDb = testEnv.authenticatedContext('userHrSuper').firestore();
+  for (const coll of hrCollections) {
+    const ref = hrDb.collection(coll);
+    const own = coll === 'hr_notifications' ? ref.where('recipientUserId', '==', uid) : ref;
+    try {
+      await assertFails(own.get());
+      await assertFails(own.where('status', '==', 'active').get());
+      await assertFails(own.where('tenantId', '==', 'tenantB').get());
+      await assertFails(own.where('tenantId', 'in', ['tenantA', 'tenantB']).get());
+      const mine = await assertSucceeds(own.where('tenantId', '==', 'tenantA').where('isolationProbe', '==', true).get());
+      assert.deepEqual(mine.docs.map((d) => d.id), ['hr-iso-a']);
+      await assertSucceeds(ref.doc('hr-iso-a').get());
+      await assertFails(ref.doc('hr-iso-b').get());
+      await assertFails(ref.doc('hr-iso-none').get());
+      if (coll !== 'hr_notifications') {
+        // Super admins open other companies through /t/{slug}/…
+        await assertSucceeds(superDb.collection(coll).where('tenantId', '==', 'tenantB').get());
+      }
+    } catch (error) {
+      throw new Error(`HR tenant isolation failed for ${coll}`, { cause: error });
+    }
+  }
+
+  // Legacy dual-reads and first-write transactions look up docs that may not exist.
+  await assertSucceeds(hrDb.collection('hr_settings').doc('global').get());
+  await assertSucceeds(hrDb.collection('leave_balances').doc('tenantA__missing').get());
+}
+
 // MAGHRABI_LISTA (shared database): anonymous reel likes, as in its lib/services/reelLikes.ts.
 {
   await testEnv.withSecurityRulesDisabled(async (context) => {

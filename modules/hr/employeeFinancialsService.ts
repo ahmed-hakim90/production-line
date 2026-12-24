@@ -30,6 +30,7 @@ import type {
   EmployeeAllowanceSummary,
   EmployeeDeductionSummary,
 } from './types';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 // ─── Allowances ──────────────────────────────────────────────────────────────
 
@@ -37,11 +38,11 @@ export const employeeAllowanceService = {
   async getAll(): Promise<FirestoreEmployeeAllowance[]> {
     if (!isConfigured) return [];
     try {
-      const q = query(employeeAllowancesRef(), orderBy('createdAt', 'desc'));
+      const q = query(tenantScoped(employeeAllowancesRef()), orderBy('createdAt', 'desc'));
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeAllowance));
     } catch {
-      const snap = await getDocs(employeeAllowancesRef());
+      const snap = await getDocs(tenantScoped(employeeAllowancesRef()));
       const items = snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeAllowance));
       items.sort((a, b) => {
         const da = a.createdAt?.toDate?.()?.getTime?.() ?? 0;
@@ -67,6 +68,7 @@ export const employeeAllowanceService = {
 
     const ref = await addDoc(employeeAllowancesRef(), {
       ...data,
+      tenantId: getCurrentTenantId(),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -77,14 +79,14 @@ export const employeeAllowanceService = {
     if (!isConfigured) return [];
     try {
       const q = query(
-        employeeAllowancesRef(),
+        tenantScoped(employeeAllowancesRef()),
         where('employeeId', '==', employeeId),
         orderBy('createdAt', 'desc'),
       );
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeAllowance));
     } catch {
-      const q = query(employeeAllowancesRef(), where('employeeId', '==', employeeId));
+      const q = query(tenantScoped(employeeAllowancesRef()), where('employeeId', '==', employeeId));
       const snap = await getDocs(q);
       const results = snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeAllowance));
       results.sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
@@ -108,7 +110,7 @@ export const employeeAllowanceService = {
 
   async getActiveForMonth(month: string): Promise<FirestoreEmployeeAllowance[]> {
     if (!isConfigured) return [];
-    const q = query(employeeAllowancesRef(), where('status', '==', 'active'));
+    const q = query(tenantScoped(employeeAllowancesRef()), where('status', '==', 'active'));
     const snap = await getDocs(q);
     const all = snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeAllowance));
     return all.filter((a) => {
@@ -157,11 +159,11 @@ export const employeeDeductionService = {
   async getAll(): Promise<FirestoreEmployeeDeduction[]> {
     if (!isConfigured) return [];
     try {
-      const q = query(employeeDeductionsRef(), orderBy('createdAt', 'desc'));
+      const q = query(tenantScoped(employeeDeductionsRef()), orderBy('createdAt', 'desc'));
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeDeduction));
     } catch {
-      const snap = await getDocs(employeeDeductionsRef());
+      const snap = await getDocs(tenantScoped(employeeDeductionsRef()));
       const items = snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeDeduction));
       items.sort((a, b) => {
         const da = a.createdAt?.toDate?.()?.getTime?.() ?? 0;
@@ -231,14 +233,14 @@ export const employeeDeductionService = {
     if (!isConfigured) return [];
     try {
       const q = query(
-        employeeDeductionsRef(),
+        tenantScoped(employeeDeductionsRef()),
         where('employeeId', '==', employeeId),
         orderBy('createdAt', 'desc'),
       );
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeDeduction));
     } catch {
-      const q = query(employeeDeductionsRef(), where('employeeId', '==', employeeId));
+      const q = query(tenantScoped(employeeDeductionsRef()), where('employeeId', '==', employeeId));
       const snap = await getDocs(q);
       const results = snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeDeduction));
       results.sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
@@ -262,7 +264,7 @@ export const employeeDeductionService = {
 
   async getActiveForMonth(month: string): Promise<FirestoreEmployeeDeduction[]> {
     if (!isConfigured) return [];
-    const q = query(employeeDeductionsRef(), where('status', '==', 'active'));
+    const q = query(tenantScoped(employeeDeductionsRef()), where('status', '==', 'active'));
     const snap = await getDocs(q);
     const all = snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreEmployeeDeduction));
     return all.filter((d) => {

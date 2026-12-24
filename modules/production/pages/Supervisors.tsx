@@ -37,6 +37,7 @@ import {
 } from '@/components/ui/select';
 import { Search, Filter, SlidersHorizontal, Zap, Printer } from 'lucide-react';
 import { SupervisorLineAssignment } from './SupervisorLineAssignment';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 // Performance Score
 
@@ -223,8 +224,8 @@ export const Supervisors: React.FC = () => {
     setDataLoading(true);
     try {
       const [deptSnap, posSnap] = await Promise.all([
-        getDocs(departmentsRef()),
-        getDocs(jobPositionsRef()),
+        getDocs(tenantScoped(departmentsRef())),
+        getDocs(tenantScoped(jobPositionsRef())),
       ]);
       setDepartments(deptSnap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreDepartment)));
       setJobPositions(posSnap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreJobPosition)));

@@ -32,6 +32,7 @@ import type {
   ApprovalStatus,
 } from './types';
 import { DEFAULT_LEAVE_BALANCE } from './types';
+import { tenantScoped } from '@/lib/tenantFirestore';
 
 export type { LeaveTypeUsageItem } from './leaveUsage';
 export { buildLeaveTypeUsageRows } from './leaveUsage';
@@ -81,7 +82,7 @@ export interface LeaveBalanceDeductionOptions {
 export const leaveBalanceService = {
   async getByEmployee(employeeId: string): Promise<FirestoreLeaveBalance | null> {
     if (!isConfigured) return null;
-    const q = query(leaveBalancesRef(), where('employeeId', '==', employeeId));
+    const q = query(tenantScoped(leaveBalancesRef()), where('employeeId', '==', employeeId));
     const snap = await getDocs(q);
     if (snap.empty) return null;
     return { id: snap.docs[0].id, ...snap.docs[0].data() } as FirestoreLeaveBalance;
@@ -187,7 +188,7 @@ export const leaveBalanceService = {
 
   async getAll(): Promise<FirestoreLeaveBalance[]> {
     if (!isConfigured) return [];
-    const snap = await getDocs(leaveBalancesRef());
+    const snap = await getDocs(tenantScoped(leaveBalancesRef()));
     return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FirestoreLeaveBalance));
   },
 };
@@ -332,7 +333,7 @@ export const leaveRequestService = {
 
   async getAll(): Promise<FirestoreLeaveRequest[]> {
     if (!isConfigured) return [];
-    const q = query(leaveRequestsRef(), orderBy('createdAt', 'desc'));
+    const q = query(tenantScoped(leaveRequestsRef()), orderBy('createdAt', 'desc'));
     const snap = await getDocs(q);
     return snap.docs.map((d) => normalizeLeaveRequestDoc(d.id, d.data() as Record<string, unknown>));
   },
@@ -340,7 +341,7 @@ export const leaveRequestService = {
   async getByEmployee(employeeId: string): Promise<FirestoreLeaveRequest[]> {
     if (!isConfigured) return [];
     const q = query(
-      leaveRequestsRef(),
+      tenantScoped(leaveRequestsRef()),
       where('employeeId', '==', employeeId),
     );
     const snap = await getDocs(q);
@@ -362,7 +363,7 @@ export const leaveRequestService = {
   async getPending(): Promise<FirestoreLeaveRequest[]> {
     if (!isConfigured) return [];
     const q = query(
-      leaveRequestsRef(),
+      tenantScoped(leaveRequestsRef()),
       where('finalStatus', '==', 'pending'),
     );
     const snap = await getDocs(q);
@@ -409,7 +410,7 @@ export const leaveRequestService = {
   ): Promise<FirestoreLeaveRequest[]> {
     if (!isConfigured) return [];
     const q = query(
-      leaveRequestsRef(),
+      tenantScoped(leaveRequestsRef()),
       where('employeeId', '==', employeeId),
       where('finalStatus', '==', 'approved'),
       where('startDate', '>=', startDate),
@@ -425,7 +426,7 @@ export const leaveRequestService = {
   ): Promise<FirestoreLeaveRequest[]> {
     if (!isConfigured) return [];
     const q = query(
-      leaveRequestsRef(),
+      tenantScoped(leaveRequestsRef()),
       where('finalStatus', '==', 'approved'),
       where('startDate', '>=', startDate),
       where('startDate', '<=', endDate),
