@@ -1862,5 +1862,46 @@ await seed();
   );
 }
 
+{
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.collection('repair_treasury_settlements').doc('settlement-a').set({
+      tenantId: 'tenantA',
+      fromBranchId: 'branchA',
+      toBranchId: 'branchMain',
+      status: 'submitted',
+      submittedAt: '2026-12-20T10:00:00.000Z',
+    });
+    await db.collection('repair_treasury_settlements').doc('settlement-b').set({
+      tenantId: 'tenantB',
+      fromBranchId: 'branchB',
+      toBranchId: 'branchMainB',
+      status: 'submitted',
+      submittedAt: '2026-12-20T10:00:00.000Z',
+    });
+    await db.collection('cost_variances').doc('variance-a').set({ tenantId: 'tenantA', month: '2026-12' });
+    await db.collection('repair_pm_plans').doc('plan-a').set({ tenantId: 'tenantA', branchId: 'branchA' });
+  });
+
+  const treasuryAdminDb = testEnv.authenticatedContext('userARepairTreasuryAdmin').firestore();
+  const operatorDb = testEnv.authenticatedContext('userAOperator').firestore();
+  // Same query as repairTreasuryService.listSettlements.
+  await assertSucceeds(
+    treasuryAdminDb.collection('repair_treasury_settlements')
+      .where('tenantId', '==', 'tenantA')
+      .orderBy('submittedAt', 'desc')
+      .limit(80)
+      .get(),
+  );
+  await assertFails(treasuryAdminDb.collection('repair_treasury_settlements').doc('settlement-b').get());
+  await assertFails(operatorDb.collection('repair_treasury_settlements').doc('settlement-a').get());
+  await assertFails(
+    treasuryAdminDb.collection('repair_treasury_settlements').doc('settlement-a').update({ status: 'approved' }),
+  );
+  await assertFails(operatorDb.collection('cost_variances').doc('variance-a').get());
+  await assertSucceeds(treasuryAdminDb.collection('repair_pm_plans').doc('plan-a').get());
+  await assertFails(treasuryAdminDb.collection('repair_pm_plans').doc('plan-a').delete());
+}
+
 await testEnv.cleanup();
 assert.ok(true);

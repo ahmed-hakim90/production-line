@@ -18,6 +18,7 @@ const required: Array<[string, string, string]> = [
   ['quality_scrap_reasons', 'tenantId', 'nameKey'],
   ['quality_scrap_responsibles', 'tenantId', 'nameKey'],
   ['quality_second_sort_reasons', 'tenantId', 'nameKey'],
+  ['quality_acceptance_bypass_reports', 'tenantId', 'from'],
   ['quality_carton_receipts', 'tenantId', 'receivedDate'],
   ['quality_carton_suppliers', 'tenantId', 'nameKey'],
   ['quality_plastic_receipts', 'tenantId', 'receivedDate'],

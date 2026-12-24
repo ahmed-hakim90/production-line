@@ -1008,12 +1008,6 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Alias hardening for snake_case naming in old docs/references.
-    match /dashboard_stats/{tenantId}/{docId} {
-      allow read: if pl_isActiveUser() && pl_currentUserDoc().data.tenantId == tenantId;
-      allow write: if false;
-    }
-
     match /audit_logs/{docId} {
       allow read: if pl_isActiveUser() && pl_sameTenantOrLegacyRead();
       // Client audit creates must carry a fixed schema; free-form forgery is rejected.
@@ -1068,6 +1062,14 @@ service cloud.firestore {
         && request.resource.data.month == resource.data.month
         && pl_costPeriodIsOpen(resource.data.tenantId, resource.data.month);
       allow delete: if false;
+    }
+
+    // Written by calculateMonthlyCostVariance; read-only for clients (tenant backup).
+    match /cost_variances/{docId} {
+      allow read: if (
+        pl_hasErpPermission('costs.view') || pl_hasErpPermission('costs.manage')
+      ) && pl_sameTenantOrLegacyRead();
+      allow create, update, delete: if false;
     }
 
     match /cost_centers/{docId} {
@@ -1469,6 +1471,28 @@ service cloud.firestore {
     match /repair_treasury_expense_requests/{id} {
       allow read: if pl_hasErpPermission('repair.treasury.manage')
         && pl_canReadRepairBranchScoped();
+      allow create, update, delete: if false;
+    }
+
+    // Branch settlements are created, approved and rejected by callables only.
+    // Branches read what they send or receive; approvers read the whole tenant.
+    match /repair_treasury_settlements/{id} {
+      allow read: if (
+          pl_hasErpPermission('repair.treasury.view')
+          || pl_hasErpPermission('repair.treasury.manage')
+        )
+        && pl_sameTenantOrLegacyRead()
+        && (
+          pl_canViewAllRepairBranches()
+          || pl_canAccessRepairBranch(resource.data.fromBranchId)
+          || pl_canAccessRepairBranch(resource.data.toBranchId)
+        );
+      allow create, update, delete: if false;
+    }
+
+    // Read-only for the tenant backup; plans are consumed by the scheduled function.
+    match /repair_pm_plans/{id} {
+      allow read: if pl_canReadRepairBranchScoped();
       allow create, update, delete: if false;
     }
 
