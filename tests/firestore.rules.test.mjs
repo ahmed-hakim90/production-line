@@ -67,6 +67,10 @@ const seed = async () => {
       'repair.branches.manage': true,
     },
   });
+  await set('roles', 'tenantA-repair-treasury-branch-role', {
+    tenantId: 'tenantA',
+    permissions: { 'repair.treasury.view': true },
+  });
   await set('roles', 'tenantA-repair-reception-role', {
     tenantId: 'tenantA',
     permissions: {
@@ -257,6 +261,14 @@ const seed = async () => {
     isActive: true,
     isSuperAdmin: false,
     roleId: 'tenantA-repair-treasury-admin-role',
+  });
+  await set('users', 'userARepairTreasuryBranch', {
+    tenantId: 'tenantA',
+    isActive: true,
+    isSuperAdmin: false,
+    roleId: 'tenantA-repair-treasury-branch-role',
+    repairBranchId: 'branchA',
+    repairBranchIds: ['branchA'],
   });
   await set('users', 'userAReception', {
     tenantId: 'tenantA',
@@ -1872,6 +1884,13 @@ await seed();
       status: 'submitted',
       submittedAt: '2026-12-20T10:00:00.000Z',
     });
+    await db.collection('repair_treasury_settlements').doc('settlement-a-incoming').set({
+      tenantId: 'tenantA',
+      fromBranchId: 'branchOther',
+      toBranchId: 'branchA',
+      status: 'submitted',
+      submittedAt: '2026-12-20T11:00:00.000Z',
+    });
     await db.collection('repair_treasury_settlements').doc('settlement-b').set({
       tenantId: 'tenantB',
       fromBranchId: 'branchB',
@@ -1893,6 +1912,19 @@ await seed();
       .limit(80)
       .get(),
   );
+  // Branch-scoped users must query by a branch they send from or receive into.
+  const branchTreasuryDb = testEnv.authenticatedContext('userARepairTreasuryBranch').firestore();
+  const settlementsBy = (field, branchId) => {
+    let q = branchTreasuryDb.collection('repair_treasury_settlements').where('tenantId', '==', 'tenantA');
+    if (field) q = q.where(field, '==', branchId);
+    return q.orderBy('submittedAt', 'desc').limit(80).get();
+  };
+  const sent = await assertSucceeds(settlementsBy('fromBranchId', 'branchA'));
+  const received = await assertSucceeds(settlementsBy('toBranchId', 'branchA'));
+  assert.deepEqual(sent.docs.map((row) => row.id), ['settlement-a']);
+  assert.deepEqual(received.docs.map((row) => row.id), ['settlement-a-incoming']);
+  await assertFails(settlementsBy('fromBranchId', 'branchOther'));
+  await assertFails(settlementsBy());
   await assertFails(treasuryAdminDb.collection('repair_treasury_settlements').doc('settlement-b').get());
   await assertFails(operatorDb.collection('repair_treasury_settlements').doc('settlement-a').get());
   await assertFails(
@@ -1965,6 +1997,34 @@ await seed();
   // Legacy dual-reads and first-write transactions look up docs that may not exist.
   await assertSucceeds(hrDb.collection('hr_settings').doc('global').get());
   await assertSucceeds(hrDb.collection('leave_balances').doc('tenantA__missing').get());
+}
+
+// MAGHRABI_LISTA (shared database): anonymous reel likes, as in its lib/services/reelLikes.ts.
+{
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection('catalog_reels').doc('reel-1').set({ title: 'reel', isActive: true });
+    await context.firestore().collection('price_lists').doc('list-1').set({ name: 'list' });
+  });
+  const db = testEnv.unauthenticatedContext().firestore();
+  const reel = db.collection('catalog_reels').doc('reel-1');
+  const like = db.collection('catalog_reel_likes').doc('reel-1__visitor-1');
+  await assertSucceeds(db.runTransaction(async (tx) => {
+    await tx.get(like);
+    await tx.get(reel);
+    tx.set(like, { reelId: 'reel-1', visitorId: 'visitor-1', createdAt: new Date() });
+    tx.update(reel, { likeCount: 1 });
+  }));
+  await assertSucceeds(reel.get());
+  await assertFails(reel.update({ likeCount: 500 }));
+  await assertFails(reel.update({ title: 'changed' }));
+  await assertFails(reel.delete());
+  await assertFails(db.collection('catalog_reel_likes').get());
+  await assertSucceeds(db.runTransaction(async (tx) => {
+    await tx.get(like);
+    tx.delete(like);
+    tx.update(reel, { likeCount: 0 });
+  }));
+  await assertFails(db.collection('price_lists').doc('list-1').get());
 }
 
 await testEnv.cleanup();
