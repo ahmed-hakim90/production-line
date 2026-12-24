@@ -1,3 +1,5 @@
+import { totalLinePullSampleCount, type AdditionalInspectorAssignmentInput } from './samples';
+
 export interface ProductionQuantityRow {
   date: string;
   lineId: string;
@@ -40,6 +42,7 @@ export function buildProductionQualityContext(input: {
     status: 'pending' | 'completed';
     sampleCount: number;
     additionalSampleCount?: number;
+    additionalInspectors?: AdditionalInspectorAssignmentInput[];
     sampleCountSemantics?: 'base_plus_additional';
     defectCount: number;
     defects?: Array<{ reasonId?: string; reasonLabel?: string; count: number }>;
@@ -55,11 +58,7 @@ export function buildProductionQualityContext(input: {
     && row.productId === input.productId,
   );
   const completed = pulls.filter((row) => row.status === 'completed');
-  const inspectedSamples = completed.reduce((sum, row) => {
-    const base = Number(row.sampleCount) || 0;
-    const additional = Number(row.additionalSampleCount) || 0;
-    return sum + (row.sampleCountSemantics === 'base_plus_additional' ? base + additional : base);
-  }, 0);
+  const inspectedSamples = completed.reduce((sum, row) => sum + totalLinePullSampleCount(row), 0);
   const defectCount = completed.reduce((sum, row) => sum + (Number(row.defectCount) || 0), 0);
   const details = new Map<string, { reasonId: string; reasonLabel: string; count: number }>();
   completed.forEach((row) => {

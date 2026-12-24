@@ -180,4 +180,14 @@ const additive = linePullLineSummary([{
 assert.equal(additive[0]?.samples, 14);
 assert.equal(additive[0]?.inspectors, 'مراقب (10 عينة)، مساعد (4 عينة)');
 
+// New pulls list their inspectors: sampleCount is already the total, so the extra share is not added again.
+const extraPull = { date: '2026-11-01', lineId: 'l1', productId: 'p1', status: 'completed' as const, additionalSampleCount: 15, sampleCountSemantics: 'base_plus_additional' as const, defectCount: 3 };
+const inspectedWith = (pull: { sampleCount: number; additionalInspectors?: Array<{ employeeId: string; employeeName: string; sampleCount: number }> }) => buildProductionQualityContext({
+  reports: [], pulls: [{ ...extraPull, ...pull }], date: '2026-11-01', lineId: 'l1', productId: 'p1',
+});
+const listed = inspectedWith({ sampleCount: 30, additionalInspectors: [{ employeeId: 'e2', employeeName: 'مساعد', sampleCount: 15 }] });
+assert.equal(listed.inspectedSamples, 30);
+assert.equal(listed.defectRatePercent, 10);
+assert.equal(inspectedWith({ sampleCount: 15 }).inspectedSamples, 30);
+
 console.log('hourly match ok');
