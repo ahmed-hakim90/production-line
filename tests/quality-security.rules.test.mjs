@@ -833,5 +833,31 @@ await assertFails(printOnly.collection('quality_pallets').doc('historical').get(
 await assertFails(printOnly.collection('quality_workers_assignments').doc('tenantA__emp-a').get());
 await assertSucceeds(inspector.collection('quality_workers_assignments').doc('tenantA__emp-a').get());
 
+
+const bypassReport = (tenantId) => ({
+  tenantId,
+  moduleSource: 'qms',
+  from: '2026-12-01',
+  to: '2026-12-02',
+  status: 'مقبول',
+  productName: 'منتج',
+  productCode: 'P-1',
+  lineName: 'خط 1',
+  quantity: 10,
+});
+await assertSucceeds(manager.collection('quality_acceptance_bypass_reports').doc('bypass-a').set(bypassReport('tenantA')));
+await assertFails(manager.collection('quality_acceptance_bypass_reports').doc('bypass-b').set(bypassReport('tenantB')));
+await assertFails(viewer.collection('quality_acceptance_bypass_reports').doc('bypass-viewer').set(bypassReport('tenantA')));
+await assertSucceeds(viewer.collection('quality_acceptance_bypass_reports')
+  .where('tenantId', '==', 'tenantA')
+  .where('from', '>=', '2026-12-01')
+  .where('from', '<=', '2026-12-31')
+  .get());
+await assertFails(other.collection('quality_acceptance_bypass_reports').doc('bypass-a').get());
+await assertFails(printOnly.collection('quality_acceptance_bypass_reports').doc('bypass-a').get());
+await assertSucceeds(manager.collection('quality_acceptance_bypass_reports').doc('bypass-a').update({ status: 'مرفوض' }));
+await assertFails(viewer.collection('quality_acceptance_bypass_reports').doc('bypass-a').delete());
+await assertSucceeds(manager.collection('quality_acceptance_bypass_reports').doc('bypass-a').delete());
+
 await testEnv.cleanup();
 console.log(`quality security rules passed on firestore ${process.env.FIRESTORE_EMULATOR_HOST} storage ${process.env.FIREBASE_STORAGE_EMULATOR_HOST}`);

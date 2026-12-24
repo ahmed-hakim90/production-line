@@ -97,6 +97,14 @@
       ]
     },
     {
+      "collectionGroup": "quality_acceptance_bypass_reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tenantId", "order": "ASCENDING" },
+        { "fieldPath": "from", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "quality_carton_receipts",
       "queryScope": "COLLECTION",
       "fields": [
