@@ -191,10 +191,8 @@ export const RepairTreasury: React.FC = () => {
   const [settleCounted, setSettleCounted] = useState('');
   const [settleNote, setSettleNote] = useState('');
   const [settleVarianceReason, setSettleVarianceReason] = useState('');
-  const canApproveSettlements = canManage && (
-    can('repair.branches.manage')
-    || can('repair.callCenter.viewAll')
-  );
+  const canViewAllSettlements = can('repair.branches.manage') || can('repair.callCenter.viewAll');
+  const canApproveSettlements = canManage && canViewAllSettlements;
   const canApproveExpenses = canManage && can('repair.branches.manage');
 
   const allowedBranches = useMemo(() => {
@@ -460,7 +458,10 @@ export const RepairTreasury: React.FC = () => {
 
   const loadSettlements = async () => {
     try {
-      const rows = await repairTreasuryService.listSettlements({ limitCount: 80 });
+      const branchIds = canViewAllSettlements
+        ? undefined
+        : allowedBranches.map((branch) => String(branch.id || '')).filter(Boolean);
+      const rows = await repairTreasuryService.listSettlements({ branchIds, limitCount: 80 });
       setSettlements(rows);
     } catch {
       setSettlements([]);
@@ -489,8 +490,8 @@ export const RepairTreasury: React.FC = () => {
   };
 
   useEffect(() => {
-    void loadSettlements();
-  }, []);
+    if (canViewAllSettlements || allowedBranches.length > 0) void loadSettlements();
+  }, [canViewAllSettlements, allowedBranches]);
 
   useEffect(() => {
     if (canApproveExpenses || allowedBranches.length > 0) void loadExpenseRequests();

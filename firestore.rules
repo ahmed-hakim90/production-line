@@ -69,6 +69,25 @@ service cloud.firestore {
       allow read, write: if isFilesAdmin();
     }
 
+    // MAGHRABI_LISTA reels: public visitors read reels and like/unlike them from the browser
+    // (lib/services/reelLikes.ts). Everything else goes through its Admin SDK routes.
+    match /catalog_reels/{reelId} {
+      allow read: if true;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount'])
+        && request.resource.data.likeCount is int
+        && request.resource.data.likeCount >= 0
+        && request.resource.data.likeCount - resource.data.get('likeCount', 0) <= 1
+        && request.resource.data.likeCount - resource.data.get('likeCount', 0) >= -1;
+      allow create, delete: if false;
+    }
+
+    match /catalog_reel_likes/{likeId} {
+      allow get, delete: if true;
+      allow create: if request.resource.data.keys().hasOnly(['reelId', 'visitorId', 'createdAt'])
+        && likeId == request.resource.data.reelId + '__' + request.resource.data.visitorId;
+      allow list, update: if false;
+    }
+
     // Fragment: ERP multi-tenant rules only (Sokany store / files collections excluded). Paste inside `match /databases/{database}/documents { ... }`.
     // Helpers use the `pl_` prefix for safe merge into a central rules file.
     // No rules_version / service wrapper / match databases wrapper / deny-all catch-all in this file.
@@ -1008,12 +1027,6 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Alias hardening for snake_case naming in old docs/references.
-    match /dashboard_stats/{tenantId}/{docId} {
-      allow read: if pl_isActiveUser() && pl_currentUserDoc().data.tenantId == tenantId;
-      allow write: if false;
-    }
-
     match /audit_logs/{docId} {
       allow read: if pl_isActiveUser() && pl_sameTenantOrLegacyRead();
       // Client audit creates must carry a fixed schema; free-form forgery is rejected.
@@ -1068,6 +1081,14 @@ service cloud.firestore {
         && request.resource.data.month == resource.data.month
         && pl_costPeriodIsOpen(resource.data.tenantId, resource.data.month);
       allow delete: if false;
+    }
+
+    // Written by calculateMonthlyCostVariance; read-only for clients (tenant backup).
+    match /cost_variances/{docId} {
+      allow read: if (
+        pl_hasErpPermission('costs.view') || pl_hasErpPermission('costs.manage')
+      ) && pl_sameTenantOrLegacyRead();
+      allow create, update, delete: if false;
     }
 
     match /cost_centers/{docId} {
@@ -1469,6 +1490,28 @@ service cloud.firestore {
     match /repair_treasury_expense_requests/{id} {
       allow read: if pl_hasErpPermission('repair.treasury.manage')
         && pl_canReadRepairBranchScoped();
+      allow create, update, delete: if false;
+    }
+
+    // Branch settlements are created, approved and rejected by callables only.
+    // Branches read what they send or receive; approvers read the whole tenant.
+    match /repair_treasury_settlements/{id} {
+      allow read: if (
+          pl_hasErpPermission('repair.treasury.view')
+          || pl_hasErpPermission('repair.treasury.manage')
+        )
+        && pl_sameTenantOrLegacyRead()
+        && (
+          pl_canViewAllRepairBranches()
+          || pl_canAccessRepairBranch(resource.data.fromBranchId)
+          || pl_canAccessRepairBranch(resource.data.toBranchId)
+        );
+      allow create, update, delete: if false;
+    }
+
+    // Read-only for the tenant backup; plans are consumed by the scheduled function.
+    match /repair_pm_plans/{id} {
+      allow read: if pl_canReadRepairBranchScoped();
       allow create, update, delete: if false;
     }
 
@@ -2606,6 +2649,28 @@ service cloud.firestore {
       allow read: if pl_qualityRead();
       allow create: if pl_qualityCreate() && pl_qualityCanScrap();
       allow update: if (pl_sameTenantOrLegacyUpdate() || pl_superAdminTenantScopedUpdateOk()) && pl_qualityCanScrap();
+      allow delete: if pl_qualityRead() && pl_qualityCanDelete();
+    }
+
+    // Acceptance-bypass reports (تقرير قبول بتجاوز) on the quality reports screen.
+    // Writers mirror qualityAcceptanceBypassService.save: reports.export (or legacy print), records.delete, or approve.
+    function pl_qualityCanWriteBypassReport() {
+      return pl_isSuperAdmin()
+        || pl_hasErpPermission('quality.reports.export')
+        || pl_hasErpPermission('quality.print')
+        || pl_hasErpPermission('quality.approve')
+        || pl_qualityCanDelete();
+    }
+
+    match /quality_acceptance_bypass_reports/{docId} {
+      allow read: if pl_qualityRead();
+      allow create: if pl_qualityCreate() && pl_qualityCanWriteBypassReport()
+        && request.resource.data.from is string
+        && request.resource.data.to is string
+        && request.resource.data.productName is string
+        && request.resource.data.productName.size() > 0;
+      allow update: if (pl_sameTenantOrLegacyUpdate() || pl_superAdminTenantScopedUpdateOk()) && pl_qualityCanWriteBypassReport()
+        && request.resource.data.tenantId == resource.data.tenantId;
       allow delete: if pl_qualityRead() && pl_qualityCanDelete();
     }
 

@@ -787,38 +787,46 @@ export const repairTreasuryService = {
     }
   },
 
+  /**
+   * Firestore rules let branch-scoped users read only settlements their branch sends or
+   * receives, and a query must prove that. Pass `branchIds` unless the user sees all branches.
+   */
   async listSettlements(opts?: {
     status?: RepairTreasurySettlement['status'] | 'all';
-    branchId?: string;
+    branchIds?: string[];
     limitCount?: number;
   }): Promise<RepairTreasurySettlement[]> {
     if (!isConfigured) return [];
     const limitCount = Math.min(200, Math.max(1, Number(opts?.limitCount || 80)));
     const status = opts?.status && opts.status !== 'all' ? opts.status : '';
-    const branchId = String(opts?.branchId || '').trim();
+    const branchIds = Array.from(new Set(
+      (opts?.branchIds || []).map((id) => String(id || '').trim()).filter(Boolean),
+    ));
+    if (opts?.branchIds && branchIds.length === 0) return [];
+    const scopes = opts?.branchIds
+      ? branchIds.flatMap((branchId) => [
+        [where('fromBranchId', '==', branchId)],
+        [where('toBranchId', '==', branchId)],
+      ])
+      : [[]];
     try {
-      const constraints = [];
-      if (status) constraints.push(where('status', '==', status));
-      if (branchId) constraints.push(where('fromBranchId', '==', branchId));
-      constraints.push(orderBy('submittedAt', 'desc'));
-      constraints.push(limit(limitCount));
-      const snap = await getDocs(tenantQuery(db, REPAIR_TREASURY_SETTLEMENTS_COLLECTION, ...constraints));
-      return snap.docs.map((row) => ({ id: row.id, ...row.data() } as RepairTreasurySettlement));
+      const snaps = await Promise.all(scopes.map((scope) => getDocs(tenantQuery(
+        db,
+        REPAIR_TREASURY_SETTLEMENTS_COLLECTION,
+        ...scope,
+        orderBy('submittedAt', 'desc'),
+        limit(limitCount),
+      ))));
+      const byId = new Map<string, RepairTreasurySettlement>();
+      snaps.flatMap((snap) => snap.docs).forEach((row) => {
+        byId.set(row.id, { id: row.id, ...row.data() } as RepairTreasurySettlement);
+      });
+      return Array.from(byId.values())
+        .filter((row) => !status || row.status === status)
+        .sort((x, y) => String(y.submittedAt || '').localeCompare(String(x.submittedAt || '')))
+        .slice(0, limitCount);
     } catch (error: any) {
-      // Fallback without composite index: tenant-wide recent then filter client-side.
-      try {
-        const snap = await getDocs(tenantQuery(
-          db,
-          REPAIR_TREASURY_SETTLEMENTS_COLLECTION,
-          orderBy('createdAt', 'desc'),
-          limit(limitCount),
-        ));
-        return snap.docs
-          .map((row) => ({ id: row.id, ...row.data() } as RepairTreasurySettlement))
-          .filter((row) => (!status || row.status === status) && (!branchId || row.fromBranchId === branchId));
-      } catch {
-        throw normalizeTreasuryError(error, 'تعذر تحميل طلبات التسوية.');
-      }
+      throw normalizeTreasuryError(error, 'تعذر تحميل طلبات التسوية.');
     }
   },
 

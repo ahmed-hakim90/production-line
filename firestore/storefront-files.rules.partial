@@ -65,3 +65,21 @@
       allow read, write: if isFilesAdmin();
     }
 
+    // MAGHRABI_LISTA reels: public visitors read reels and like/unlike them from the browser
+    // (lib/services/reelLikes.ts). Everything else goes through its Admin SDK routes.
+    match /catalog_reels/{reelId} {
+      allow read: if true;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount'])
+        && request.resource.data.likeCount is int
+        && request.resource.data.likeCount >= 0
+        && request.resource.data.likeCount - resource.data.get('likeCount', 0) <= 1
+        && request.resource.data.likeCount - resource.data.get('likeCount', 0) >= -1;
+      allow create, delete: if false;
+    }
+
+    match /catalog_reel_likes/{likeId} {
+      allow get, delete: if true;
+      allow create: if request.resource.data.keys().hasOnly(['reelId', 'visitorId', 'createdAt'])
+        && likeId == request.resource.data.reelId + '__' + request.resource.data.visitorId;
+      allow list, update: if false;
+    }
