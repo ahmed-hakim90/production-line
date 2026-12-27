@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Lock, Loader2, Unlock } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,6 +13,12 @@ import {
   isProductCategoryRow,
   type ProductCategory,
 } from '../services/categoryService';
+import {
+  findCostCentersUsingCategory,
+  syncCostCenterCategoryLabels,
+} from '../services/categoryCostCenters';
+import { DeleteCategoryDialog } from '../components/DeleteCategoryDialog';
+import { usePermission } from '../../../utils/permissions';
 import { useAppStore } from '../../../store/useAppStore';
 import { useAutoEntityCode } from '../../shared/hooks/useAutoEntityCode';
 import { DUPLICATE_ENTITY_CODE } from '../../shared/services/entityCodeSequenceService';
@@ -20,7 +26,6 @@ import {
   buildCategoryTree,
   flattenCategoryTree,
   formatCategoryBreadcrumb,
-  normalizeCategoryName,
 } from '../lib/categoryTree';
 import {
   fetchCachedPageData,
@@ -65,13 +70,19 @@ export const Categories: React.FC = () => {
   const canCreate = categoryPerms.canCreate;
   const canEdit = categoryPerms.canEdit;
   const canDelete = categoryPerms.canDelete;
-  const rawProducts = useAppStore((s) => s._rawProducts);
+  const { can } = usePermission();
+  const canManageCosts = can('costs.manage');
+  const canReadCosts = canManageCosts || can('costs.view');
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   const initialCategoriesCache = peekPageDataCache<CategoriesPageData>(CATEGORIES_CACHE_KEY);
   const [items, setItems] = useState<ProductCategory[]>(() => initialCategoriesCache?.items ?? []);
   const [loading, setLoading] = useState(() => initialCategoriesCache == null);
   const [saving, setSaving] = useState(false);
   const [migrating, setMigrating] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProductCategory | null>(null);
+  const [deleteCostCenters, setDeleteCostCenters] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<CategoryForm>(buildEmptyForm());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -140,6 +151,11 @@ export const Categories: React.FC = () => {
   const reload = useCallback(async () => {
     invalidatePageDataCache(CATEGORIES_CACHE_KEY);
     await loadData({ force: true });
+    // Product names on other pages resolve through the store's category list.
+    const fresh = peekPageDataCache<CategoriesPageData>(CATEGORIES_CACHE_KEY);
+    if (!fresh) return;
+    useAppStore.setState({ _productCategories: fresh.items.filter(isProductCategoryRow) });
+    useAppStore.getState()._rebuildProducts();
   }, [loadData]);
 
   useEffect(() => {
@@ -157,17 +173,6 @@ export const Categories: React.FC = () => {
     navigate('/catalog/categories', { replace: true });
   }, [location.search, canCreate, navigate]);
 
-  const legacyUsageByName = useMemo(() => {
-    const usage = new Map<string, number>();
-    rawProducts.forEach((product) => {
-      if (product.categoryId) return;
-      const key = normalizeCategoryName(product.model || product.category || '');
-      if (!key) return;
-      usage.set(key, (usage.get(key) || 0) + 1);
-    });
-    return usage;
-  }, [rawProducts]);
-
   const treeRows = useMemo(() => {
     const tree = buildCategoryTree(productCategories);
     return flattenCategoryTree(tree);
@@ -181,6 +186,25 @@ export const Categories: React.FC = () => {
   const resetForm = (parentId: string | null = null) => {
     setEditId(null);
     setForm(buildEmptyForm(parentId));
+  };
+
+  const syncCostCenters = async () => {
+    if (!canReadCosts) return;
+    try {
+      const after = (await categoryService.getAll()).filter(isProductCategoryRow);
+      const { updated, pending } = await syncCostCenterCategoryLabels(
+        productCategories,
+        after,
+        canManageCosts,
+      );
+      if (updated > 0) await useAppStore.getState().fetchCostData();
+      if (pending.length > 0) {
+        toast.warning(`راجع فئات مراكز التكلفة بعد تغيير الاسم: ${pending.join('، ')}`);
+      }
+    } catch (error) {
+      console.error('[categories] cost center sync failed', error);
+      toast.warning('تم تحديث الفئة لكن تعذر مراجعة مراكز التكلفة المرتبطة بها.');
+    }
   };
 
   const handleSubmit = async () => {
@@ -205,14 +229,19 @@ export const Categories: React.FC = () => {
     setSaving(true);
     try {
       if (editId) {
-        await categoryService.updateCategory(editId, {
+        const { productsUpdated } = await categoryService.updateCategory(editId, {
           name: nameTrim,
           code: codePayload,
           parentId: form.parentId,
           isActive: form.isActive,
           sortOrder: form.sortOrder,
         });
-        toast.success('تم تحديث الفئة بنجاح.');
+        toast.success(
+          productsUpdated > 0
+            ? `تم تحديث الفئة و${productsUpdated} منتج مرتبط بها.`
+            : 'تم تحديث الفئة بنجاح.',
+        );
+        await syncCostCenters();
       } else {
         await categoryService.createCategory({
           name: nameTrim,
@@ -246,6 +275,8 @@ export const Categories: React.FC = () => {
       isActive: item.isActive !== false,
       sortOrder: item.sortOrder ?? 0,
     });
+    nameInputRef.current?.scrollIntoView({ block: 'center' });
+    nameInputRef.current?.focus({ preventScroll: true });
   };
 
   const handleDeactivate = async (id: string) => {
@@ -259,20 +290,39 @@ export const Categories: React.FC = () => {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!window.confirm('حذف هذه الفئة نهائياً؟')) return;
+  const openDelete = (item: ProductCategory) => {
+    setDeleteTarget(item);
+    setDeleteCostCenters([]);
+    if (!canReadCosts || !item.id) return;
+    findCostCentersUsingCategory(item.id, productCategories)
+      .then((centers) => setDeleteCostCenters(centers.map((center) => center.name)))
+      .catch((error) => console.error('[categories] cost center lookup failed', error));
+  };
+
+  const handleDelete = async (moveProductsTo: string | null) => {
+    if (!deleteTarget?.id) return;
+    setDeleting(true);
     try {
-      await categoryService.deleteCategory(id);
-      toast.success('تم حذف الفئة.');
-      await reload();
+      const { productsMoved } = await categoryService.deleteCategory(deleteTarget.id, {
+        moveProductsTo,
+      });
+      toast.success(
+        productsMoved > 0 ? `تم نقل ${productsMoved} منتج وحذف الفئة.` : 'تم حذف الفئة.',
+      );
+      if (editId === deleteTarget.id) resetForm();
+      setDeleteTarget(null);
     } catch (e) {
-      const msg =
-        e instanceof Error && e.message === 'CATEGORY_HAS_CHILDREN'
-          ? 'لا يمكن الحذف: للفئة فئات فرعية.'
-          : e instanceof Error && e.message === 'CATEGORY_HAS_PRODUCTS'
-            ? 'لا يمكن الحذف: مرتبطة بمنتجات.'
-            : 'تعذر حذف الفئة.';
-      toast.error(msg);
+      const code = e instanceof Error ? e.message : '';
+      const messages: Record<string, string> = {
+        CATEGORY_HAS_CHILDREN: 'لا يمكن الحذف: للفئة فئات فرعية.',
+        CATEGORY_HAS_PRODUCTS: 'لم يتم الحذف: ما زالت هناك منتجات في الفئة. اختر فئة لنقلها وحاول مرة أخرى.',
+        CATEGORY_TARGET_INVALID: 'الفئة المختارة لنقل المنتجات غير متاحة.',
+        CATEGORY_NOT_FOUND: 'الفئة محذوفة بالفعل.',
+      };
+      toast.error(messages[code] ?? 'تعذر حذف الفئة.');
+    } finally {
+      setDeleting(false);
+      await reload();
     }
   };
 
@@ -292,12 +342,6 @@ export const Categories: React.FC = () => {
     } finally {
       setMigrating(false);
     }
-  };
-
-  const getProductUsage = (item: ProductCategory) => {
-    if (item.id && usageById[item.id]) return usageById[item.id].productCount;
-    const key = normalizeCategoryName(item.name);
-    return key ? legacyUsageByName.get(key) || 0 : 0;
   };
 
   const toggleExpand = (id: string) => {
@@ -350,11 +394,16 @@ export const Categories: React.FC = () => {
         </div>
       )}
     >
-      <OpsDashPanel accent="production" bodyClassName="space-y-4">
+      <OpsDashPanel
+        title={editingCategory ? `تعديل فئة «${editingCategory.name}»` : 'إضافة فئة'}
+        accent="production"
+        bodyClassName="space-y-4"
+      >
 
         {(canCreate || canEdit) && (
           <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
             <input
+              ref={nameInputRef}
               className="sm:col-span-2 border border-[var(--color-border)] rounded-[var(--border-radius-lg)] p-3 text-sm"
               placeholder="اسم الفئة"
               value={form.name}
@@ -487,7 +536,7 @@ export const Categories: React.FC = () => {
                       </div>
                     </td>
                     <td className="px-5 py-4">{category.code || '—'}</td>
-                    <td className="px-5 py-4 text-center font-bold">{getProductUsage(category)}</td>
+                    <td className="px-5 py-4 text-center font-bold">{usage?.productCount ?? '—'}</td>
                     <td className="px-5 py-4 text-center">{usage?.childrenCount ?? 0}</td>
                     <td className="px-5 py-4">
                       <span
@@ -536,7 +585,7 @@ export const Categories: React.FC = () => {
                         )}
                         {canDelete && (
                           <button
-                            onClick={() => void handleDelete(id)}
+                            onClick={() => openDelete(category)}
                             className="p-1.5 text-[var(--color-text-muted)] hover:text-[rgb(var(--color-danger))]"
                             title="حذف"
                           >
@@ -552,6 +601,16 @@ export const Categories: React.FC = () => {
           </table>
         </div>
       </OpsDashPanel>
+
+      <DeleteCategoryDialog
+        category={deleteTarget}
+        productCount={usageById[deleteTarget?.id ?? '']?.productCount ?? 0}
+        childrenCount={usageById[deleteTarget?.id ?? '']?.childrenCount ?? 0}
+        costCenterNames={deleteCostCenters}
+        deleting={deleting}
+        onConfirm={(moveProductsTo) => void handleDelete(moveProductsTo)}
+        onClose={() => setDeleteTarget(null)}
+      />
     </ModuleOpsPageShell>
   );
 };
