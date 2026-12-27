@@ -1,5 +1,5 @@
-// Deploys Firestore rules + composite indexes as part of the Vercel production
-// build, so the live rules/indexes always ship together with the frontend that
+// Deploys Firestore rules + composite indexes, and Storage rules, as part of the
+// Vercel production build, so the live rules/indexes always ship together with the frontend that
 // needs them. Runs before `vite build`: if the deploy fails, the build fails and
 // the previous frontend stays live.
 //
@@ -10,11 +10,16 @@
 // Skipped on preview/development builds and when the variable is not set.
 // Index deploys are additive: live indexes missing from the file are never
 // deleted (no --force). Unchanged rules are not re-released by firebase-tools.
+//
+// Storage rules go through the Admin SDK because `firebase deploy --only storage`
+// needs extra IAM roles just to look up the default bucket. The bucket is shared
+// with the Maghrabi Lista app: see storageRulesDeploy.mjs for the overwrite guard.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deployStorageRules } from './lib/storageRulesDeploy.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIREBASE_TOOLS = 'firebase-tools@15';
@@ -94,7 +99,8 @@ const projectId = process.env.FIREBASE_PROJECT_ID
 const dir = mkdtempSync(join(tmpdir(), 'fsdeploy-'));
 const keyPath = join(dir, 'sa.json');
 try {
-  writeFileSync(keyPath, parseServiceAccount(raw), { mode: 0o600 });
+  const serviceAccountJson = parseServiceAccount(raw);
+  writeFileSync(keyPath, serviceAccountJson, { mode: 0o600 });
   run('node', ['scripts/compose-firestore-rules.mjs']);
   console.log(`[firestore-deploy] deploying rules + indexes to ${projectId}`);
   run('npx', [
@@ -103,6 +109,12 @@ try {
     '--project', projectId,
     '--non-interactive',
   ], { ...process.env, GOOGLE_APPLICATION_CREDENTIALS: keyPath });
+  await deployStorageRules({
+    serviceAccount: JSON.parse(serviceAccountJson),
+    projectId,
+    bucket: process.env.VITE_FIREBASE_STORAGE_BUCKET,
+    source: readFileSync(join(ROOT, 'storage.rules'), 'utf8'),
+  });
   console.log('[firestore-deploy] done');
 } finally {
   rmSync(dir, { recursive: true, force: true });

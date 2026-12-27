@@ -5,7 +5,8 @@
  * - Runs `tests/*.test.ts` via `npx tsx`
  * - Runs `tests/*.test.mjs` via `node`, except emulator-only suites
  * - Skips `firestore.rules.test.mjs` (requires FIRESTORE_EMULATOR_HOST;
- *   run via `npm run test:rules`)
+ *   run via `npm run test:rules`) and `storage.rules.test.mjs`
+ *   (run via `npm run test:storage-rules`)
  * - Skips assertHarness (helper, not a suite)
  *
  * Usage:
@@ -21,7 +22,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const testsDir = path.join(root, 'tests');
 
 /** Emulator-only suites — not run by test:all; covered by npm run test:rules. */
-const EMULATOR_ONLY = new Set(['firestore.rules.test.mjs']);
+const EMULATOR_ONLY = new Set(['firestore.rules.test.mjs', 'storage.rules.test.mjs']);
 
 function isAssertHarness(name) {
   return name.toLowerCase().includes('assertharness');

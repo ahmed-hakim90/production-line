@@ -2753,12 +2753,18 @@ service cloud.firestore {
     }
 
     // Acceptance-bypass reports (تقرير قبول بتجاوز) on the quality reports screen.
-    // Writers mirror qualityAcceptanceBypassService.save: reports.export (or legacy print), records.delete, or approve.
+    // Writers mirror qualityAcceptanceBypassService.save: photos.manage, reports.export (or legacy print),
+    // records.delete, or approve. One permission map keeps this under the 1000-expression limit.
+    function pl_qualityBypassWriteGranted(p) {
+      return pl_rolePermTrue(p, 'quality.photos.manage')
+        || pl_rolePermTrue(p, 'quality.reports.export')
+        || pl_rolePermTrue(p, 'quality.print')
+        || pl_rolePermTrue(p, 'quality.approve');
+    }
+
     function pl_qualityCanWriteBypassReport() {
       return pl_isSuperAdmin()
-        || pl_hasErpPermission('quality.reports.export')
-        || pl_hasErpPermission('quality.print')
-        || pl_hasErpPermission('quality.approve')
+        || (pl_rolePermMapOk() && pl_qualityBypassWriteGranted(pl_currentRoleDoc().data.permissions))
         || pl_qualityCanDelete();
     }
 

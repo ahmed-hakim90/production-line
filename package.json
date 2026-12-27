@@ -35,6 +35,7 @@
     "compose:firestore-rules": "node scripts/compose-firestore-rules.mjs",
     "deploy:firestore": "npm run compose:firestore-rules && node scripts/deploy-firestore.mjs",
     "test:rules": "npm run compose:firestore-rules && npx firebase-tools emulators:exec --only firestore \"node tests/firestore.rules.test.mjs\"",
+    "test:storage-rules": "npm run compose:firestore-rules && npx firebase-tools emulators:exec --only firestore,storage \"node tests/storage.rules.test.mjs\"",
     "test:quality-security": "npm run compose:firestore-rules && node scripts/run-quality-security-emulator.mjs",
     "verify:firebase-env": "node scripts/verify-firebase-env.mjs",
     "verify:firestore-rules-deploy": "node scripts/verify-firestore-rules-deploy.mjs",

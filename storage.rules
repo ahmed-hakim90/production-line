@@ -1,4 +1,7 @@
 rules_version = '2';
+// SHARED bucket (sokany-production): this file is the complete live ruleset for both
+// this ERP (company/**) and the Maghrabi Lista app (magrabi-lista/**, repo MAGHRABI_LISTA).
+// A deploy replaces everything, so never remove the other app's blocks.
 service firebase.storage {
   match /b/{bucket}/o {
     function isSignedIn() {
@@ -69,21 +72,52 @@ service firebase.storage {
                 || permissionIsTrue(role.permissions, 'quality.approve')
               )
             )
-            || permissionIsTrue(role.permissions, 'quality.reports.export')
-            || (
-              !('quality.reports.export' in role.permissions)
-              && permissionIsTrue(role.permissions, 'quality.print')
-            )
-            || permissionIsTrue(role.permissions, 'quality.records.delete')
-            || (
-              !('quality.records.delete' in role.permissions)
-              && (
-                permissionIsTrue(role.permissions, 'quality.settings.manage')
-                || permissionIsTrue(role.permissions, 'quality.manageWorkers')
-              )
-            )
-            || permissionIsTrue(role.permissions, 'quality.approve')
           )
+        );
+    }
+
+    // Acceptance-bypass reports store photos under {reportId}_defect / {reportId}_report.
+    // Whoever may save the report (qualityAcceptanceBypassService.save) may upload them,
+    // without widening upload rights on the other quality photos.
+    function canWriteAcceptanceBypassPhoto(documentId) {
+      let roleId = userDoc().data.roleId;
+      let rolePath = /databases/(default)/documents/roles/$(roleId);
+      let role = firestore.get(rolePath).data;
+      return documentId.matches('.+_(defect|report)')
+        && roleId is string
+        && firestore.exists(rolePath)
+        && role.tenantId == currentTenantId()
+        && (
+          permissionIsTrue(role.permissions, 'quality.reports.export')
+          || (
+            !('quality.reports.export' in role.permissions)
+            && permissionIsTrue(role.permissions, 'quality.print')
+          )
+          || permissionIsTrue(role.permissions, 'quality.records.delete')
+          || (
+            !('quality.records.delete' in role.permissions)
+            && (
+              permissionIsTrue(role.permissions, 'quality.settings.manage')
+              || permissionIsTrue(role.permissions, 'quality.manageWorkers')
+            )
+          )
+          || permissionIsTrue(role.permissions, 'quality.approve')
+        );
+    }
+
+    // --- Maghrabi Lista helpers ---
+    function isAdmin() {
+      return request.auth != null &&
+        (request.auth.token.admin == true || request.auth.token.role == "admin");
+    }
+
+    // Lista catalog admins live in adminUsers; token claim can lag after production rule edits.
+    function isListaAdmin() {
+      return isAdmin()
+        || (
+          isSignedIn()
+          && firestore.exists(/databases/(default)/documents/adminUsers/$(request.auth.uid))
+          && firestore.get(/databases/(default)/documents/adminUsers/$(request.auth.uid)).data.isActive == true
         );
     }
 
@@ -101,7 +135,7 @@ service firebase.storage {
         && request.resource.size < 15 * 1024 * 1024
         && (
           (module in allowedModules() && module != 'quality')
-          || (module == 'quality' && canWriteQualityPhoto())
+          || (module == 'quality' && (canWriteQualityPhoto() || canWriteAcceptanceBypassPhoto(documentId)))
         );
     }
 
@@ -110,6 +144,34 @@ service firebase.storage {
     match /company/{module}/{documentId}/{fileName} {
       allow read: if isActiveTenantUser() && module in allowedModules();
       allow write: if false;
+    }
+
+    // Maghrabi Lista catalog. Chat extracts stay private (Admin SDK only).
+    // Do not add a public /** read here: any matching allow wins over a later deny.
+    match /magrabi-lista/{seg}/chat-index/{fileName} {
+      allow read: if false;
+      allow write: if isListaAdmin();
+    }
+
+    match /magrabi-lista/{seg}/files/{allPaths=**} {
+      allow read: if true;
+      allow write: if isListaAdmin();
+    }
+    match /magrabi-lista/{seg}/images/{allPaths=**} {
+      allow read: if true;
+      allow write: if isListaAdmin();
+    }
+    match /magrabi-lista/files/{allPaths=**} {
+      allow read: if true;
+      allow write: if isListaAdmin();
+    }
+    match /magrabi-lista/images/{allPaths=**} {
+      allow read: if true;
+      allow write: if isListaAdmin();
+    }
+    match /magrabi-lista/site/{allPaths=**} {
+      allow read: if true;
+      allow write: if isListaAdmin();
     }
   }
 }
