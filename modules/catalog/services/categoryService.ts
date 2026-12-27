@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   query,
   updateDoc,
   where,
@@ -14,6 +15,7 @@ import {
 import { db, isConfigured } from '../../auth/services/firebase';
 import { productService } from '../../production/services/productService';
 import { getCurrentTenantId } from '../../../lib/currentTenant';
+import { tenantQuery } from '../../../lib/tenantFirestore';
 import { getMergedPlanSettings } from '../../shared/services/entityCodePlanSettings';
 import {
   DUPLICATE_ENTITY_CODE,
@@ -32,6 +34,7 @@ import {
   wouldCreateCycle,
   type CategoryTreeNode,
 } from '../lib/categoryTree';
+import { findCategoryProducts } from '../lib/categoryProducts';
 
 export { normalizeCategoryName };
 
@@ -58,6 +61,8 @@ export interface CategoryUsageCounts {
 }
 
 const COLLECTION = 'product_categories';
+const PRODUCTS_COLLECTION = 'products';
+const PRODUCT_BATCH_SIZE = 400;
 
 export const getEffectiveCategoryType = (category?: Partial<ProductCategory>): CategoryType =>
   category?.type === 'raw_material' ? 'raw_material' : 'product';
@@ -123,6 +128,24 @@ async function recomputeDescendantHierarchy(
 
   walk(rootId, buildCategoryPath(flat, rootId).path, buildCategoryPath(flat, rootId).level);
   return updates;
+}
+
+/** Points products at a category and refreshes the name copied onto each product. */
+async function linkProductsToCategory(
+  productIds: string[],
+  category: { id: string; name: string },
+): Promise<void> {
+  for (let start = 0; start < productIds.length; start += PRODUCT_BATCH_SIZE) {
+    const batch = writeBatch(db);
+    for (const productId of productIds.slice(start, start + PRODUCT_BATCH_SIZE)) {
+      batch.update(doc(db, PRODUCTS_COLLECTION, productId), {
+        categoryId: category.id,
+        categoryName: category.name,
+        model: category.name,
+      });
+    }
+    await batch.commit();
+  }
 }
 
 export const categoryService = {
@@ -206,7 +229,7 @@ export const categoryService = {
     for (const cat of productCategories) {
       if (!cat.id) continue;
       usage[cat.id] = {
-        productCount: products.filter((p) => p.categoryId === cat.id).length,
+        productCount: findCategoryProducts(cat, productCategories, products).length,
         childrenCount: productCategories.filter((c) => c.parentId === cat.id).length,
       };
     }
@@ -285,8 +308,27 @@ export const categoryService = {
     return id;
   },
 
-  async updateCategory(id: string, payload: Partial<ProductCategory>): Promise<void> {
-    return categoryService.update(id, payload);
+  /**
+   * Updates a product category, then refreshes the category name copied onto its products.
+   * Re-saving after a partial failure picks up the products that were missed.
+   */
+  async updateCategory(
+    id: string,
+    payload: Partial<ProductCategory>,
+  ): Promise<{ productsUpdated: number }> {
+    const before = await getProductCategoriesOnly();
+    await categoryService.update(id, payload);
+
+    const category = before.find((row) => row.id === id);
+    const name = String(payload.name ?? '').trim();
+    if (!category || !name) return { productsUpdated: 0 };
+
+    const products = await productService.getAll();
+    const staleIds = findCategoryProducts(category, before, products)
+      .filter((p) => p.categoryId !== id || p.categoryName !== name || p.model !== name)
+      .map((p) => String(p.id));
+    await linkProductsToCategory(staleIds, { id, name });
+    return { productsUpdated: staleIds.length };
   },
 
   async update(id: string, payload: Partial<ProductCategory>): Promise<void> {
@@ -351,15 +393,40 @@ export const categoryService = {
     await categoryService.update(id, { isActive: false });
   },
 
-  async deleteCategory(id: string): Promise<void> {
-    const usage = await categoryService.getCategoryUsageCounts(id);
-    if (usage.childrenCount > 0) {
+  /**
+   * Deletes a product category. One that still has products needs `moveProductsTo`:
+   * the products move first, so a failure never leaves them on a missing category.
+   */
+  async deleteCategory(
+    id: string,
+    options: { moveProductsTo?: string | null } = {},
+  ): Promise<{ productsMoved: number }> {
+    const categories = await getProductCategoriesOnly();
+    const category = categories.find((row) => row.id === id);
+    if (!category) throw new Error('CATEGORY_NOT_FOUND');
+    if (categories.some((row) => row.parentId === id)) {
       throw new Error('CATEGORY_HAS_CHILDREN');
     }
-    if (usage.productCount > 0) {
-      throw new Error('CATEGORY_HAS_PRODUCTS');
+
+    const products = findCategoryProducts(category, categories, await productService.getAll());
+    if (products.length > 0) {
+      const target = categories.find((row) => row.id === options.moveProductsTo);
+      if (!target?.id) throw new Error('CATEGORY_HAS_PRODUCTS');
+      if (target.id === id || !target.isActive) throw new Error('CATEGORY_TARGET_INVALID');
+      await linkProductsToCategory(
+        products.map((p) => String(p.id)),
+        { id: target.id, name: target.name.trim() },
+      );
     }
+
+    // Someone may have added a product to this category while the others were moving.
+    const remaining = await getDocs(
+      tenantQuery(db, PRODUCTS_COLLECTION, where('categoryId', '==', id), limit(1)),
+    );
+    if (!remaining.empty) throw new Error('CATEGORY_HAS_PRODUCTS');
+
     await categoryService.delete(id);
+    return { productsMoved: products.length };
   },
 
   async getByType(type: CategoryType): Promise<ProductCategory[]> {

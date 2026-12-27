@@ -21,6 +21,8 @@ type Props = {
   required?: boolean;
   placeholder?: string;
   className?: string;
+  /** Hide a category from the list, e.g. the one being deleted. */
+  excludeId?: string;
 };
 
 export const CategoryTreeSelect: React.FC<Props> = ({
@@ -31,6 +33,7 @@ export const CategoryTreeSelect: React.FC<Props> = ({
   required = false,
   placeholder = 'اختر التصنيف',
   className = '',
+  excludeId,
 }) => {
   const [flat, setFlat] = useState<ProductCategory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,7 +63,13 @@ export const CategoryTreeSelect: React.FC<Props> = ({
     };
   }, []);
 
-  const displayRows = useMemo(() => flattenCategoryTree(buildCategoryTree(flat)), [flat]);
+  const displayRows = useMemo(
+    () =>
+      flattenCategoryTree(buildCategoryTree(flat)).filter(
+        ({ category }) => category.id !== excludeId,
+      ),
+    [flat, excludeId],
+  );
 
   const breadcrumb = useMemo(
     () => (value ? formatCategoryBreadcrumb(flat, value) : ''),

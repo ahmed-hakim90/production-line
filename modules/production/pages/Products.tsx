@@ -122,6 +122,7 @@ import { warehouseService } from '../../inventory/services/warehouseService';
 import type { Warehouse as InventoryWarehouse } from '../../inventory/types';
 import { useRawMaterialWarehouse } from '../../inventory/hooks/useRawMaterialWarehouse';
 import { CategoryTreeSelect } from '../../catalog/components/CategoryTreeSelect';
+import { ProductCategoryQuickSelect } from '../../catalog/components/ProductCategoryQuickSelect';
 import { categoryService, isProductCategoryRow } from '../../catalog/services/categoryService';
 import { flattenCategoryTree, formatCategoryBreadcrumb } from '../../catalog/lib/categoryTree';
 import { monthlyProductionCostService } from '../../costs/services/monthlyProductionCostService';
@@ -507,6 +508,7 @@ export const Products: React.FC = () => {
   const [showBomExportModal, setShowBomExportModal] = useState(false);
   const [bomExportCategoryFilter, setBomExportCategoryFilter] = useState('');
   const [showBulkCategoryModal, setShowBulkCategoryModal] = useState(false);
+  const [categorySavingId, setCategorySavingId] = useState<string | null>(null);
   const [bulkCategoryId, setBulkCategoryId] = useState<string | null>(null);
   const [bulkCategoryLabel, setBulkCategoryLabel] = useState('');
 
@@ -930,6 +932,55 @@ export const Products: React.FC = () => {
     } finally {
       setBulkToggleSaving(false);
     }
+  };
+
+  const handleProductCategoryChange = async (
+    product: { id: string; name: string },
+    categoryId: string | null,
+  ) => {
+    if (!canBulkUpdateProducts || categorySavingId) return;
+    setCategorySavingId(product.id);
+    try {
+      await updateProduct(
+        product.id,
+        categoryId
+          ? { categoryId }
+          : { categoryId: null, categoryName: '', category: '', model: '' },
+        { path: PRODUCT_UPDATE_PATHS.productsPageBulk },
+      );
+      const label = categoryFilterOptions.find((o) => o.value === categoryId)?.label;
+      setSaveMsg({
+        type: 'success',
+        text: label
+          ? `تم نقل «${product.name}» إلى فئة «${label}»`
+          : `تمت إزالة «${product.name}» من فئته`,
+      });
+    } catch {
+      setSaveMsg({ type: 'error', text: `تعذر تغيير فئة «${product.name}» حالياً` });
+    } finally {
+      setCategorySavingId(null);
+    }
+  };
+
+  const renderProductCategory = (product: {
+    id: string;
+    name: string;
+    category: string;
+    categoryId?: string | null;
+  }) => {
+    if (canBulkUpdateProducts && categoryFilterOptions.length > 0) {
+      return (
+        <ProductCategoryQuickSelect
+          productName={product.name}
+          categoryId={product.categoryId}
+          categoryLabel={product.category}
+          options={categoryFilterOptions}
+          disabled={categorySavingId !== null}
+          onChange={(categoryId) => void handleProductCategoryChange(product, categoryId)}
+        />
+      );
+    }
+    return product.category ? <Badge variant="neutral">{product.category}</Badge> : null;
   };
 
   const handleBulkCategoryAssign = async () => {
@@ -2751,7 +2802,7 @@ export const Products: React.FC = () => {
                         }`}>
                           {product.isManufactured === false ? 'غير تصنيعي' : 'تصنيعي'}
                         </span>
-                        {product.category ? <Badge variant="neutral">{product.category}</Badge> : null}
+                        {renderProductCategory(product)}
                       </div>
                     </div>
                   </div>
@@ -2893,9 +2944,7 @@ export const Products: React.FC = () => {
                         </span>
                         <div className="flex items-center gap-2 mt-0.5">
                           <span className="font-mono text-[11px] text-[var(--color-text-muted)]">{product.code}</span>
-                          {product.category && (
-                            <Badge variant="neutral">{product.category}</Badge>
-                          )}
+                          {renderProductCategory(product)}
                         </div>
                       </div>
                     </div>
@@ -3118,7 +3167,7 @@ export const Products: React.FC = () => {
                           </p>
                           <p className="font-mono text-[11px] text-[var(--color-text-muted)] mt-0.5">{product.code}</p>
                           <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                            {product.category ? <Badge variant="neutral">{product.category}</Badge> : null}
+                            {renderProductCategory(product)}
                             <span
                               className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
                                 product.isManufactured === false
