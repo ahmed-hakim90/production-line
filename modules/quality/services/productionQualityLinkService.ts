@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functionsClient, isConfigured } from '@/services/firebase';
+import { tenantScoped } from '@/lib/tenantFirestore';
 import {
   activeTenantId,
   assertQualityPermission,
@@ -207,7 +208,7 @@ export const productionQualityLinkService = {
     }
 
     for (const copy of copies) {
-      const defectsSnap = await getDocs(collection(db, 'quality_line_sample_pulls', copy.sourceId, 'defects'));
+      const defectsSnap = await getDocs(tenantScoped(collection(db, 'quality_line_sample_pulls', copy.sourceId, 'defects')));
       if (!defectsSnap.empty) {
         const batch = writeBatch(db);
         defectsSnap.docs.forEach((defect) => {

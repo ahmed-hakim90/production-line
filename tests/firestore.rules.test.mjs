@@ -1999,6 +1999,76 @@ await seed();
   await assertSucceeds(hrDb.collection('leave_balances').doc('tenantA__missing').get());
 }
 
+/*
+ * No ERP collection crosses companies. Collections come from the rules file itself, so a new match
+ * block or generic business collection is covered without editing this test.
+ */
+{
+  const fragment = readFileSync(new URL('../firestore/production-line.rules.fragment', import.meta.url), 'utf8');
+  const generic = fragment.match(/function pl_isErpBusinessCollection\(coll\) \{([\s\S]*?)\];/)[1];
+  // Not company data: keyed by slug/tenant, or company sign-up records.
+  const notTenantData = new Set(['tenant_slugs', 'tenants', 'pending_tenants']);
+  const collections = [...new Set([
+    ...[...fragment.matchAll(/^    match \/(\w+)\/\{\w+\} \{/gm)].map((m) => m[1]),
+    ...[...generic.matchAll(/'(\w+)'/g)].map((m) => m[1]),
+  ])].filter((coll) => !notTenantData.has(coll));
+  const permissions = Object.fromEntries(
+    [...fragment.matchAll(/'([a-z]\w*(?:\.\w+)+)'/gi)].map((m) => [m[1], true]),
+  );
+  const uid = 'userIsolationA';
+  const nested = [
+    ['quality_line_sample_pulls', 'defects'], ['quality_hourly_samples', 'defects'],
+    ['quality_pallets', 'defects'], ['repair_jobs', 'service_events'],
+  ];
+  const paths = [...collections, ...nested.map(([parent, child]) => `${parent}/iso-a/${child}`)];
+  const base = { status: 'active', isolationProbe: true, branchId: 'iso-branch' };
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const adb = context.firestore();
+    await Promise.all(paths.flatMap((path) => [
+      adb.collection(path).doc('iso-a').set({ ...base, tenantId: 'tenantA' }),
+      adb.collection(path).doc('iso-b').set({ ...base, tenantId: 'tenantB' }),
+      adb.collection(path).doc('iso-none').set(base),
+    ]));
+    await adb.collection('audit_logs/iso-b/changes').doc('c1').set({ field: 'x' });
+    await adb.collection('user_devices').doc('iso-a').set({ userId: uid, enabled: true });
+    await adb.collection('user_devices').doc('iso-b').set({ userId: 'iso-b', enabled: true });
+    await adb.collection('roles').doc('isolation-role').set({ tenantId: 'tenantA', permissions });
+    await adb.collection('users').doc(uid).set({ tenantId: 'tenantA', roleId: 'isolation-role', isActive: true });
+  });
+
+  const db = testEnv.authenticatedContext(uid).firestore();
+  const failures = [];
+  const unreadable = [];
+  const allowed = async (promise) => {
+    try { return await promise; } catch (error) {
+      if (error.code !== 'permission-denied') throw error;
+      return null;
+    }
+  };
+  for (const path of paths) {
+    const ref = db.collection(path);
+    if (await allowed(ref.get())) failures.push(`${path}: unfiltered list`);
+    if (await allowed(ref.where('status', '==', 'active').get())) failures.push(`${path}: list without tenantId`);
+    if (await allowed(ref.where('tenantId', '==', 'tenantB').get())) failures.push(`${path}: other tenant list`);
+    if (await allowed(ref.doc('iso-b').get())) failures.push(`${path}: other tenant get`);
+    if (await allowed(ref.doc('iso-none').get())) failures.push(`${path}: get without tenantId`);
+    const mine = await allowed(ref.where('tenantId', '==', 'tenantA').where('isolationProbe', '==', true).get());
+    if (!mine) unreadable.push(path);
+    else if (mine.docs.some((d) => d.data().tenantId !== 'tenantA')) failures.push(`${path}: scoped list returned another tenant`);
+  }
+  assert.deepEqual(failures, []);
+  // Everything else stays listable with the tenant filter; these are server-only or limited to their owner.
+  assert.deepEqual(unreadable.sort(), [
+    'accounting_sequences', 'customer_portal_credentials', 'customer_portal_login_limits',
+    'customer_portal_sessions', 'hr_notifications', 'production_gate_events', 'production_gate_states',
+    'user_devices',
+  ]);
+
+  await assertFails(db.collection('audit_logs/iso-b/changes').get());
+  await assertSucceeds(db.collection('user_devices').where('userId', '==', uid).get());
+  await assertFails(db.collection('user_devices').doc('iso-b').update({ enabled: false }));
+}
+
 // MAGHRABI_LISTA (shared database): anonymous reel likes, as in its lib/services/reelLikes.ts.
 {
   await testEnv.withSecurityRulesDisabled(async (context) => {
