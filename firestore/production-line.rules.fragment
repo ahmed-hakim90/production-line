@@ -2309,17 +2309,27 @@
         && !('roleId' in request.resource.data);
     }
 
+    // Scrap checks read the role's permission map once: a delete combines the read and
+    // delete checks, and one pl_hasErpPermission per key passes the 1000-expression limit.
+    function pl_qualityScrapWriteGranted(p) {
+      return pl_rolePermTrue(p, 'quality.scrap.full')
+        || pl_rolePermTrue(p, 'quality.scrap.manage')
+        || pl_rolePermTrue(p, 'quality.inspect');
+    }
+
     function pl_qualityCanScrap() {
       return pl_isSuperAdmin()
-        || pl_hasErpPermission('quality.scrap.full')
-        || pl_hasErpPermission('quality.scrap.manage')
-        || pl_hasErpPermission('quality.inspect');
+        || (pl_rolePermMapOk() && pl_qualityScrapWriteGranted(pl_currentRoleDoc().data.permissions));
+    }
+
+    function pl_qualityScrapReadGranted(p) {
+      return pl_rolePermTrue(p, 'quality.scrap.view')
+        || pl_rolePermTrue(p, 'quality.scrap.full');
     }
 
     function pl_qualityScrapRead() {
       return pl_qualityCanRead()
-        || pl_hasErpPermission('quality.scrap.view')
-        || pl_hasErpPermission('quality.scrap.full');
+        || (pl_rolePermMapOk() && pl_qualityScrapReadGranted(pl_currentRoleDoc().data.permissions));
     }
 
     function pl_injectionCanRead() {
@@ -2374,8 +2384,15 @@
         || pl_hasErpPermission('quality.settings.manage');
     }
 
+    function pl_qualityScrapDeleteGranted(p) {
+      return pl_rolePermTrue(p, 'quality.records.delete')
+        || pl_rolePermTrue(p, 'quality.settings.manage')
+        || pl_rolePermTrue(p, 'quality.scrap.full');
+    }
+
     function pl_qualityCanDeleteScrap() {
-      return pl_qualityCanDelete() || pl_hasErpPermission('quality.scrap.full');
+      return pl_isSuperAdmin()
+        || (pl_rolePermMapOk() && pl_qualityScrapDeleteGranted(pl_currentRoleDoc().data.permissions));
     }
 
     // Explicit false on quality.defects.record denies the write.
