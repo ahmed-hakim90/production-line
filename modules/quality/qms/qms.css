@@ -1749,6 +1749,20 @@
   object-fit: contain;
   background: #fff;
 }
+.qms-bypass-card-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.qms-bypass-card-gallery a {
+  min-width: 0;
+}
+.qms-bypass-card-gallery .qms-bypass-card-preview {
+  margin-top: 0;
+  height: 110px;
+  display: block;
+}
 .qms-bypass-edit-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -23,6 +23,7 @@ assert.throws(() => buildTenantStoragePath('', 'documents', 'branding', 'logo.pn
 assert.match(rules, /company\/\{tenantId\}\/\{module\}\/\{documentId\}\/\{fileName\}/);
 assert.match(rules, /'repair_jobs'/);
 assert.match(rules, /'documents'/);
+assert.match(rules, /'quality'/);
 assert.match(rules, /allow write: if false/);
 
 const repair = readFileSync(new URL('../modules/repair/utils/repairPhotoStorage.ts', import.meta.url), 'utf8');

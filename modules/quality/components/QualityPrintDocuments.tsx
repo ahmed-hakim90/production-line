@@ -494,15 +494,13 @@ export const QualityAcceptanceBypassPrint = forwardRef<HTMLDivElement, {
     <QualityPrintFrame
       ref={ref}
       title="تقرير قبول بتجاوز"
-      scope={`${formatQualityRange(draft.from, draft.to)} · ${draft.workOrderNumber || draft.id}`}
+      scope={formatQualityRange(draft.from, draft.to)}
       printSettings={printSettings}
       paperWidth="297mm"
       minHeight="210mm"
       meta={[
         { label: 'الكمية', value: formatQualityCount(draft.quantity || 0) },
         { label: 'الخط', value: draft.lineName || '—' },
-        { label: 'أمر الشغل', value: draft.workOrderNumber || '—' },
-        { label: 'البالتة', value: formatQualityCount(draft.palletNumber || 0) },
       ]}
       signatures={[
         { title: 'أخصائي الجودة', detail: draft.qualityName || 'الاسم / التوقيع' },
@@ -539,41 +537,24 @@ export const QualityAcceptanceBypassPrint = forwardRef<HTMLDivElement, {
       <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: '1fr 220px', gap: 12, direction: 'rtl' }}>
         <div>
           <div style={{ border: '1.5px solid #334155', borderRadius: 8, padding: '9px 10px', minHeight: 70 }}>
-            <strong style={{ display: 'block', fontSize: 11, marginBottom: 5 }}>وصف السبب والتجاوز</strong>
-            <span>{draft.defectDescription || draft.overrideReason || 'تم قبول القرار يدويًا دون وصف إضافي'}</span>
-          </div>
-          <div style={{ marginTop: 8, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <div style={{ border: '1px solid #94a3b8', borderRadius: 8, padding: '7px 9px' }}>
-              <strong style={{ fontSize: 10 }}>الكمية المفحوصة</strong>
-              <div style={{ fontSize: 15, fontWeight: 800, marginTop: 3 }}>{formatQualityCount(draft.inspectedQuantity || 0)}</div>
-            </div>
-            <div style={{ border: '1px solid #94a3b8', borderRadius: 8, padding: '7px 9px' }}>
-              <strong style={{ fontSize: 10 }}>عدد العيوب المسجلة</strong>
-              <div style={{ fontSize: 15, fontWeight: 800, marginTop: 3 }}>{formatQualityCount(draft.rejectedQuantity || 0)}</div>
-            </div>
+            <strong style={{ display: 'block', fontSize: 11, marginBottom: 5 }}>تفاصيل القرار</strong>
+            <span>{draft.observations || 'تم قبول القرار يدويًا دون وصف إضافي'}</span>
           </div>
           {draft.notes ? (
             <div style={{ marginTop: 8, border: '1px solid #94a3b8', borderRadius: 8, padding: '7px 9px', fontSize: 11 }}>
               <strong>الملاحظات:</strong> {draft.notes}
             </div>
           ) : null}
-          {draft.reportImageUrls?.length ? (
-            <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-              {draft.reportImageUrls.slice(0, 6).map((url, index) => (
-                <img key={`${url.slice(0, 24)}-${index}`} src={url} alt={`صورة التقرير الورقي ${index + 1}`} style={{ width: '100%', height: 110, border: '1px solid #cbd5e1', borderRadius: 8, objectFit: 'contain', background: '#fff' }} />
-              ))}
-            </div>
-          ) : null}
         </div>
         <div style={{ border: '1.5px solid #334155', borderRadius: 10, minHeight: 150, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', background: '#fff' }}>
-          {draft.imageUrls?.length ? (
-            <div style={{ display: 'grid', width: '100%', gridTemplateColumns: draft.imageUrls.length > 1 ? '1fr 1fr' : '1fr', gap: 4, padding: 4 }}>
-              {draft.imageUrls.slice(0, 4).map((url, index) => (
-                <img key={`${url.slice(0, 24)}-${index}`} src={url} alt={`${model}-${index + 1}`} style={{ width: '100%', height: draft.imageUrls.length > 1 ? 72 : 150, objectFit: 'contain' }} />
+          {(draft.imageUrls?.length || draft.reportImageUrls?.length) ? (
+            <div style={{ display: 'grid', width: '100%', gridTemplateColumns: (draft.imageUrls?.length || draft.reportImageUrls?.length || 0) > 1 ? '1fr 1fr' : '1fr', gap: 4, padding: 4 }}>
+              {(draft.imageUrls?.length ? draft.imageUrls : draft.reportImageUrls || []).slice(0, 6).map((url, index) => (
+                <img key={`${url.slice(0, 24)}-${index}`} src={url} alt={`صورة العيب ${index + 1}`} style={{ width: '100%', height: (draft.imageUrls?.length || draft.reportImageUrls?.length || 0) > 1 ? 72 : 150, objectFit: 'contain' }} />
               ))}
             </div>
           ) : (
-            <span style={{ color: '#94a3b8', fontSize: 11, fontWeight: 700 }}>صورة العينة</span>
+            <span style={{ color: '#94a3b8', fontSize: 11, fontWeight: 700 }}>صور العيوب</span>
           )}
         </div>
       </div>

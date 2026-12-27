@@ -46,6 +46,8 @@ assert.doesNotMatch(rules, /pl_qualityCanInspect\(\)[\s\S]{0,80}overrideReason/)
 const storage = readFileSync(new URL('../storage.rules', import.meta.url), 'utf8');
 assert.match(storage, /module == 'quality'/);
 assert.match(storage, /quality\.photos\.manage/);
+assert.match(storage, /quality\.reports\.export/);
+assert.match(storage, /quality\.records\.delete/);
 assert.match(rules, /!\('responsibility' in request\.resource\.data\)/);
 assert.doesNotMatch(rules, /responsibility in \[/);
 for (const fn of ['pl_qualityCanRead', 'pl_qualityCanInspect', 'pl_qualityCanOverride', 'pl_qualityCanReopen', 'pl_qualityCanManageWorkers']) {

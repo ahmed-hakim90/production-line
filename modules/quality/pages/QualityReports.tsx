@@ -103,13 +103,8 @@ function BypassReportForm({
           <option value="مرفوض">مرفوض</option>
         </select>
       </label>
-      <label><span className="qms-label">وصف العيب</span><textarea className="qms-input" rows={3} value={value.defectDescription} onChange={(event) => patch({ defectDescription: event.target.value })} /></label>
       <label><span className="qms-label">الملاحظات</span><textarea className="qms-input" rows={3} value={value.observations} onChange={(event) => patch({ observations: event.target.value })} /></label>
-      <label><span className="qms-label">صور العينة</span><input className="qms-input" type="file" accept="image/*" multiple onChange={(event) => {
-        const files = Array.from(event.target.files || []).slice(0, 4);
-        patch({ sampleFiles: files });
-      }} /></label>
-      <label><span className="qms-label">صور التقرير الورقي</span><input className="qms-input" type="file" accept="image/*" multiple onChange={(event) => {
+      <label><span className="qms-label">صور العيب</span><input className="qms-input" type="file" accept="image/*" multiple onChange={(event) => {
         const files = Array.from(event.target.files || []).slice(0, 6);
         patch({ reportFiles: files });
       }} /></label>
@@ -640,6 +635,10 @@ export const QualityReports: React.FC = () => {
           </section>
           <section className="qms-bypass-report-grid" aria-label="تقارير القبول بتجاوز">
             {bypassReports.map((draft) => {
+              const defectImageUrls = Array.from(new Set([
+                ...(draft.imageUrls || []),
+                ...(draft.reportImageUrls || []),
+              ].filter((url) => typeof url === 'string' && url.trim())));
               return (
                 <article className="qms-bypass-report-card" key={draft.id}>
                   <div className="qms-bypass-report-card-head">
@@ -650,10 +649,9 @@ export const QualityReports: React.FC = () => {
                   <dl>
                     <div><dt>الفترة</dt><dd>{formatQualityRange(draft.from, draft.to)}</dd></div>
                     <div><dt>الخط</dt><dd>{draft.lineName || '—'}</dd></div>
-                    <div><dt>البالتة</dt><dd>{draft.palletNumber ?? '—'}</dd></div>
-                    <div><dt>العيوب</dt><dd>{draft.rejectedQuantity ?? 0}</dd></div>
+                    <div><dt>الكمية</dt><dd>{draft.quantity ?? 0}</dd></div>
                   </dl>
-                  <p>{draft.defectDescription || draft.overrideReason || draft.observations || 'تم القبول يدويًا وفق قرار التجاوز.'}</p>
+                  <p>{draft.observations || 'تم القبول يدويًا وفق قرار التجاوز.'}</p>
                   <div className="qms-bypass-report-card-actions">
                     <button type="button" className="qms-btn qms-btn-ghost" onClick={() => {
                       setSelectedBypassReportId(draft.id);
@@ -674,7 +672,19 @@ export const QualityReports: React.FC = () => {
                       }
                     }}><Trash2 size={15} aria-hidden="true" />حذف</button>
                   </div>
-                  {draft.imageUrls?.length ? <img className="qms-bypass-card-preview" src={draft.imageUrls[0]} alt={draft.productName || 'صورة العينة'} /> : null}
+                  {defectImageUrls.length ? (
+                    <div className="qms-bypass-card-gallery" aria-label="صور العيوب">
+                      {defectImageUrls.slice(0, 6).map((url, index) => (
+                        <a key={`${url.slice(0, 40)}-${index}`} href={url} target="_blank" rel="noreferrer">
+                          <img
+                            className="qms-bypass-card-preview"
+                            src={url}
+                            alt={`صورة العيب ${index + 1}`}
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  ) : null}
                 </article>
               );
             })}
@@ -846,9 +856,9 @@ export const QualityReports: React.FC = () => {
                   qualityName: bypassForm.qualityName,
                   productionName: bypassForm.productionName,
                   handlingName: bypassForm.handlingName,
-                  imageFiles: bypassForm.sampleFiles || [],
+                  imageFiles: bypassForm.reportFiles || [],
                   existingImageRefs: bypassForm.imageRefs || [],
-                  reportImageFiles: bypassForm.reportFiles || [],
+                  reportImageFiles: [],
                   existingReportImageRefs: bypassForm.reportImageRefs || [],
                 });
                 toast.success('تمت إضافة تقرير قبول التجاوز');
@@ -926,9 +936,9 @@ export const QualityReports: React.FC = () => {
                   qualityName: bypassForm.qualityName,
                   productionName: bypassForm.productionName,
                   handlingName: bypassForm.handlingName,
-                  imageFiles: bypassForm.sampleFiles || [],
+                  imageFiles: bypassForm.reportFiles || [],
                   existingImageRefs: bypassForm.imageRefs || [],
-                  reportImageFiles: bypassForm.reportFiles || [],
+                  reportImageFiles: [],
                   existingReportImageRefs: bypassForm.reportImageRefs || [],
                 });
                 toast.success('تم حفظ تقرير قبول التجاوز');

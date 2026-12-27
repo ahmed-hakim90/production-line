@@ -21,7 +21,7 @@ service firebase.storage {
     }
 
     function allowedModules() {
-      return ['employees', 'products', 'production_batches', 'qc_reports', 'documents', 'repair_jobs'];
+      return ['employees', 'products', 'production_batches', 'qc_reports', 'documents', 'repair_jobs', 'quality'];
     }
 
     function permissionIsTrue(perms, key) {
@@ -69,6 +69,20 @@ service firebase.storage {
                 || permissionIsTrue(role.permissions, 'quality.approve')
               )
             )
+            || permissionIsTrue(role.permissions, 'quality.reports.export')
+            || (
+              !('quality.reports.export' in role.permissions)
+              && permissionIsTrue(role.permissions, 'quality.print')
+            )
+            || permissionIsTrue(role.permissions, 'quality.records.delete')
+            || (
+              !('quality.records.delete' in role.permissions)
+              && (
+                permissionIsTrue(role.permissions, 'quality.settings.manage')
+                || permissionIsTrue(role.permissions, 'quality.manageWorkers')
+              )
+            )
+            || permissionIsTrue(role.permissions, 'quality.approve')
           )
         );
     }

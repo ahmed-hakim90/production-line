@@ -61,7 +61,12 @@ export const qualityAcceptanceBypassService = {
   },
 
   async save(input: AcceptanceBypassSaveInput): Promise<string> {
-    assertAnyQualityPermission(['quality.reports.export', 'quality.records.delete', 'quality.approve']);
+    assertAnyQualityPermission([
+      'quality.photos.manage',
+      'quality.reports.export',
+      'quality.records.delete',
+      'quality.approve',
+    ]);
     assertDate(input.from);
     assertDate(input.to);
     if (input.to < input.from) throw new Error('تاريخ النهاية يجب ألا يسبق تاريخ البداية.');
