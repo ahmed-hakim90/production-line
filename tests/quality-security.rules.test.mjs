@@ -297,6 +297,7 @@ await assertSucceeds(scrapFull.collection('quality_scrap_reports').doc('scrap-cr
   quantity: 1,
 }));
 await assertSucceeds(scrapFull.collection('quality_scrap_reports').doc('scrap-created').update({ quantity: 2 }));
+await assertFails(scrapViewer.collection('quality_scrap_reports').doc('scrap-created').delete());
 await assertSucceeds(scrapFull.collection('quality_scrap_reports').doc('scrap-created').delete());
 await assertSucceeds(scrapFull.collection('quality_scrap_reasons').doc('scrap-reason-new').set({
   tenantId: 'tenantA',
