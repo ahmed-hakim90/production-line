@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { RefreshCw } from 'lucide-react';
 import { PageShell } from '@/src/shared/ui/layout/PageShell';
 import { cn } from '@/lib/utils';
 import { PageHeaderSkeleton } from './PageHeaderSkeleton';
@@ -70,14 +71,26 @@ export function PageContentSkeleton({
   })();
 
   const content = (
-    <div
-      className={cn('erp-ds-clean flex flex-col min-w-0', className)}
-      style={{ gap: 'var(--page-shell-gap, 1rem)' }}
-      aria-busy="true"
-      aria-label={t('ui.loadingPageContent')}
-    >
-      {body}
-    </div>
+    <>
+      <div
+        className="pointer-events-none fixed inset-x-0 top-20 z-[70] flex justify-center px-4"
+        role="status"
+        aria-live="polite"
+      >
+        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-card)] px-4 py-2 text-sm font-bold text-[var(--color-text)] shadow-lg">
+          <RefreshCw className="h-4 w-4 animate-spin text-[rgb(var(--color-primary))]" aria-hidden="true" />
+          <span>{t('ui.loadingPageContent')}</span>
+        </div>
+      </div>
+      <div
+        className={cn('erp-ds-clean flex flex-col min-w-0', className)}
+        style={{ gap: 'var(--page-shell-gap, 1rem)' }}
+        aria-busy="true"
+        aria-label={t('ui.loadingPageContent')}
+      >
+        {body}
+      </div>
+    </>
   );
 
   if (bare) return content;

@@ -469,9 +469,12 @@ export interface QualityAcceptanceBypassReportDraft {
   reportImageRefs?: Array<{ storagePath: string; imageUrl: string; createdAt: string }>;
   sampleFiles?: File[];
   reportFiles?: File[];
+  reportReplacements?: Array<{ storagePath: string; file: File; kind: 'defect' | 'report' }>;
+  reportRemovedPaths?: string[];
   qualityName?: string;
   productionName?: string;
   handlingName?: string;
+  signatures?: Array<{ title: string; name: string }>;
   productName?: string;
   productCode?: string;
   lineName?: string;
@@ -499,14 +502,20 @@ export const QualityAcceptanceBypassPrint = forwardRef<HTMLDivElement, {
       paperWidth="297mm"
       minHeight="210mm"
       meta={[
+        { label: 'الفترة', value: formatQualityRange(draft.from, draft.to) },
         { label: 'الكمية', value: formatQualityCount(draft.quantity || 0) },
         { label: 'الخط', value: draft.lineName || '—' },
       ]}
-      signatures={[
-        { title: 'أخصائي الجودة', detail: draft.qualityName || 'الاسم / التوقيع' },
-        { title: 'مدير الإنتاج', detail: draft.productionName || 'الاسم / التوقيع' },
-        { title: 'مسؤول الخطة', detail: draft.handlingName || 'الاسم / التوقيع' },
-      ]}
+      signatures={
+        (draft.signatures !== undefined
+          ? draft.signatures
+          : [
+              { title: 'أخصائي الجودة', name: draft.qualityName || '' },
+              { title: 'مدير الإنتاج', name: draft.productionName || '' },
+              { title: 'مشرف الخط', name: draft.handlingName || '' },
+            ])
+          .map((signature) => ({ title: signature.title, detail: signature.name || 'الاسم / التوقيع' }))
+      }
     >
       <table style={{ width: '100%', borderCollapse: 'collapse', direction: 'rtl', tableLayout: 'fixed', border: '1.5px solid #334155' }}>
         <thead>
@@ -534,29 +543,31 @@ export const QualityAcceptanceBypassPrint = forwardRef<HTMLDivElement, {
         </tbody>
       </table>
 
-      <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: '1fr 220px', gap: 12, direction: 'rtl' }}>
-        <div>
-          <div style={{ border: '1.5px solid #334155', borderRadius: 8, padding: '9px 10px', minHeight: 70 }}>
-            <strong style={{ display: 'block', fontSize: 11, marginBottom: 5 }}>تفاصيل القرار</strong>
-            <span>{draft.observations || 'تم قبول القرار يدويًا دون وصف إضافي'}</span>
+      <div style={{ marginTop: 12, direction: 'rtl', border: '1.5px solid #334155', borderRadius: 8, padding: '12px 14px', minHeight: 82 }}>
+        <strong style={{ display: 'block', fontSize: 13, marginBottom: 7 }}>تفاصيل القرار</strong>
+        <span style={{ fontSize: 12, lineHeight: 1.8 }}>{draft.observations || 'تم قبول القرار يدويًا دون وصف إضافي'}</span>
+        {draft.notes ? (
+          <div style={{ marginTop: 8, borderTop: '1px solid #cbd5e1', paddingTop: 7, fontSize: 12 }}>
+            <strong>الملاحظات:</strong> {draft.notes}
           </div>
-          {draft.notes ? (
-            <div style={{ marginTop: 8, border: '1px solid #94a3b8', borderRadius: 8, padding: '7px 9px', fontSize: 11 }}>
-              <strong>الملاحظات:</strong> {draft.notes}
-            </div>
-          ) : null}
-        </div>
-        <div style={{ border: '1.5px solid #334155', borderRadius: 10, minHeight: 150, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', background: '#fff' }}>
-          {(draft.imageUrls?.length || draft.reportImageUrls?.length) ? (
-            <div style={{ display: 'grid', width: '100%', gridTemplateColumns: (draft.imageUrls?.length || draft.reportImageUrls?.length || 0) > 1 ? '1fr 1fr' : '1fr', gap: 4, padding: 4 }}>
-              {(draft.imageUrls?.length ? draft.imageUrls : draft.reportImageUrls || []).slice(0, 6).map((url, index) => (
-                <img key={`${url.slice(0, 24)}-${index}`} src={url} alt={`صورة العيب ${index + 1}`} style={{ width: '100%', height: (draft.imageUrls?.length || draft.reportImageUrls?.length || 0) > 1 ? 72 : 150, objectFit: 'contain' }} />
-              ))}
-            </div>
-          ) : (
-            <span style={{ color: '#94a3b8', fontSize: 11, fontWeight: 700 }}>صور العيوب</span>
-          )}
-        </div>
+        ) : null}
+      </div>
+
+      <div style={{ marginTop: 12, direction: 'rtl', border: '1.5px solid #334155', borderRadius: 10, minHeight: 220, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', background: '#fff', padding: 10 }}>
+        {(draft.imageUrls?.length || draft.reportImageUrls?.length) ? (
+          <div style={{ display: 'grid', width: '100%', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+            {(draft.imageUrls?.length ? draft.imageUrls : draft.reportImageUrls || []).slice(0, 6).map((url, index) => (
+              <img
+                key={`${url.slice(0, 24)}-${index}`}
+                src={url}
+                alt={`صورة العيب ${index + 1}`}
+                style={{ width: '100%', height: 220, border: '1px solid #cbd5e1', borderRadius: 8, objectFit: 'contain', background: '#fff' }}
+              />
+            ))}
+          </div>
+        ) : (
+          <span style={{ color: '#94a3b8', fontSize: 13, fontWeight: 700 }}>لا توجد صور عيوب مرفوعة</span>
+        )}
       </div>
     </QualityPrintFrame>
   );

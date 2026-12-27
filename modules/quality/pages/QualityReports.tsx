@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
-import { ArrowRight, FileText, LayoutGrid, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
+import { ArrowRight, Download, FileText, LayoutGrid, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -74,12 +74,20 @@ function BypassReportForm({
   lineOptions: Array<{ value: string; label: string }>;
 }) {
   const patch = (next: Partial<QualityAcceptanceBypassReportDraft>) => onChange({ ...value, ...next });
+  const signatures = value.signatures !== undefined
+    ? value.signatures
+    : [
+        { title: 'أخصائي الجودة', name: value.qualityName || '' },
+        { title: 'مدير الإنتاج', name: value.productionName || '' },
+        { title: 'مشرف الخط', name: value.handlingName || '' },
+      ];
   return (
-    <div className="qms-bypass-edit-grid">
-      <label><span className="qms-label">من</span><input className="qms-input" type="date" value={value.from} onChange={(event) => patch({ from: event.target.value })} /></label>
-      <label><span className="qms-label">إلى</span><input className="qms-input" type="date" value={value.to} onChange={(event) => patch({ to: event.target.value })} /></label>
-      <label><span className="qms-label">الكمية</span><input className="qms-input" type="number" min="0" value={value.quantity ?? ''} onChange={(event) => patch({ quantity: Number(event.target.value) })} /></label>
-      <label><span className="qms-label">المنتج</span>
+    <>
+      <div className="qms-bypass-edit-grid">
+        <label><span className="qms-label">من</span><input className="qms-input" type="date" value={value.from} onChange={(event) => patch({ from: event.target.value })} /></label>
+        <label><span className="qms-label">إلى</span><input className="qms-input" type="date" value={value.to} onChange={(event) => patch({ to: event.target.value })} /></label>
+        <label><span className="qms-label">الكمية</span><input className="qms-input" type="number" min="0" value={value.quantity ?? ''} onChange={(event) => patch({ quantity: Number(event.target.value) })} /></label>
+        <label><span className="qms-label">المنتج</span>
         <select className="qms-input" value={value.productName ? productOptions.find((option) => option.label === value.productName)?.value || '' : ''} onChange={(event) => {
           const option = productOptions.find((item) => item.value === event.target.value);
           patch({ productName: option?.label || '', productCode: option?.value || '' });
@@ -103,12 +111,62 @@ function BypassReportForm({
           <option value="مرفوض">مرفوض</option>
         </select>
       </label>
-      <label><span className="qms-label">الملاحظات</span><textarea className="qms-input" rows={3} value={value.observations} onChange={(event) => patch({ observations: event.target.value })} /></label>
-      <label><span className="qms-label">صور العيب</span><input className="qms-input" type="file" accept="image/*" multiple onChange={(event) => {
-        const files = Array.from(event.target.files || []).slice(0, 6);
-        patch({ reportFiles: files });
-      }} /></label>
-    </div>
+        <label><span className="qms-label">الملاحظات</span><textarea className="qms-input" rows={3} value={value.observations} onChange={(event) => patch({ observations: event.target.value })} /></label>
+        <label><span className="qms-label">صور العيب</span><input className="qms-input" type="file" accept="image/*" multiple onChange={(event) => {
+          const files = Array.from(event.target.files || []).slice(0, 6);
+          patch({ reportFiles: files });
+        }} /></label>
+      </div>
+      <div className="qms-bypass-existing-images">
+        <b>صور العيب المحفوظة</b>
+        {(value.imageRefs?.length ? value.imageRefs : value.reportImageRefs || []).map((image, index) => (
+          <div className="qms-bypass-existing-image" key={image.storagePath}>
+            <img src={image.imageUrl} alt={`صورة عيب ${index + 1}`} />
+            <div className="qms-row">
+              <label className="qms-btn qms-btn-ghost">
+                استبدال
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    patch({
+                      imageRefs: (value.imageRefs || []).filter((item) => item.storagePath !== image.storagePath),
+                      reportImageRefs: (value.reportImageRefs || []).filter((item) => item.storagePath !== image.storagePath),
+                      reportReplacements: [...(value.reportReplacements || []), {
+                        storagePath: image.storagePath,
+                        file,
+                        kind: (value.imageRefs || []).some((item) => item.storagePath === image.storagePath) ? 'defect' : 'report',
+                      }],
+                    });
+                  }}
+                />
+              </label>
+              <button type="button" className="qms-btn qms-btn-ghost" onClick={() => patch({
+                imageRefs: (value.imageRefs || []).filter((item) => item.storagePath !== image.storagePath),
+                reportImageRefs: (value.reportImageRefs || []).filter((item) => item.storagePath !== image.storagePath),
+                reportRemovedPaths: [...(value.reportRemovedPaths || []), image.storagePath],
+              })}>حذف الصورة</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="qms-bypass-signatures">
+        <div className="qms-row" style={{ justifyContent: 'space-between' }}>
+          <b>التوقيعات</b>
+          <button type="button" className="qms-btn qms-btn-ghost" disabled={signatures.length >= 8} onClick={() => patch({ signatures: [...signatures, { title: 'توقيع', name: '' }] })}>إضافة توقيع</button>
+        </div>
+        {signatures.map((signature, index) => (
+          <div className="qms-bypass-signature-row" key={`${signature.title}-${index}`}>
+            <label><span className="qms-label">عنوان التوقيع</span><input className="qms-input" value={signature.title} onChange={(event) => patch({ signatures: signatures.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item) })} /></label>
+            <label><span className="qms-label">الاسم</span><input className="qms-input" value={signature.name} onChange={(event) => patch({ signatures: signatures.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item) })} /></label>
+            <button type="button" className="qms-btn qms-btn-ghost" onClick={() => patch({ signatures: signatures.filter((_, itemIndex) => itemIndex !== index) })}>حذف التوقيع</button>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -162,6 +220,8 @@ export const QualityReports: React.FC = () => {
   const [editingCardId, setEditingCardId] = useState('');
   const [customCards, setCustomCards] = useState<QualityReportCard[]>([]);
   const [selectedBypassReportId, setSelectedBypassReportId] = useState('');
+  const [pdfBypassDraft, setPdfBypassDraft] = useState<QualityAcceptanceBypassReportDraft | null>(null);
+  const bypassPdfRef = useRef<HTMLDivElement>(null);
   const [bypassReports, setBypassReports] = useState<QualityAcceptanceBypassReportDraft[]>([]);
   const [bypassReportsLoaded, setBypassReportsLoaded] = useState(false);
   const [savingBypassReport, setSavingBypassReport] = useState(false);
@@ -176,6 +236,11 @@ export const QualityReports: React.FC = () => {
     notes: '',
     imageUrls: [],
     reportImageUrls: [],
+    signatures: [
+      { title: 'أخصائي الجودة', name: '' },
+      { title: 'مدير الإنتاج', name: '' },
+      { title: 'مشرف الخط', name: '' },
+    ],
   });
   const [editBypassOpen, setEditBypassOpen] = useState(false);
   const scrapReadable = can('quality.scrap.view');
@@ -281,6 +346,11 @@ export const QualityReports: React.FC = () => {
           qualityName: report.qualityName,
           productionName: report.productionName,
           handlingName: report.handlingName,
+          signatures: report.signatures !== undefined ? report.signatures : [
+            { title: 'أخصائي الجودة', name: report.qualityName || '' },
+            { title: 'مدير الإنتاج', name: report.productionName || '' },
+            { title: 'مشرف الخط', name: report.handlingName || '' },
+          ],
           imageUrls: report.imageRefs.map((ref) => ref.imageUrl),
           reportImageUrls: report.reportImageRefs.map((ref) => ref.imageUrl),
           imageRefs: report.imageRefs,
@@ -426,6 +496,26 @@ export const QualityReports: React.FC = () => {
         />
       ),
     });
+  };
+
+  const downloadAcceptanceBypassPdf = async (draft: QualityAcceptanceBypassReportDraft) => {
+    if (!canPrintReport || pdfBypassDraft) return;
+    setPdfBypassDraft(draft);
+    try {
+      const { exportToPDF, waitForExportPaint } = await import('@/utils/reportExport');
+      await waitForExportPaint(120);
+      const node = bypassPdfRef.current;
+      if (!node) throw new Error('تعذر تجهيز تقرير قبول التجاوز للتصدير.');
+      await exportToPDF(node, `تقرير-قبول-بتجاوز-${draft.productCode || draft.productName || draft.id}-${draft.from}-${draft.to}`, {
+        paperSize: 'a4',
+        orientation: 'landscape',
+      });
+      toast.success('تم تنزيل تقرير قبول التجاوز بصيغة PDF.');
+    } catch (error: unknown) {
+      toast.error(qualityUserMessage(error, 'تعذر تنزيل تقرير قبول التجاوز بصيغة PDF.'));
+    } finally {
+      setPdfBypassDraft(null);
+    }
   };
 
   const allCards = [...REPORT_CARD_LIBRARY, ...customCards];
@@ -627,6 +717,11 @@ export const QualityReports: React.FC = () => {
                     notes: '',
                     imageUrls: [],
                     reportImageUrls: [],
+                    signatures: [
+                      { title: 'أخصائي الجودة', name: '' },
+                      { title: 'مدير الإنتاج', name: '' },
+                      { title: 'مشرف الخط', name: '' },
+                    ],
                   });
                   setBypassAddOpen(true);
                 }}><Plus size={16} aria-hidden="true" />إضافة تقرير</button>
@@ -659,6 +754,9 @@ export const QualityReports: React.FC = () => {
                       setEditBypassOpen(true);
                     }}><Pencil size={15} aria-hidden="true" />تعديل التقرير</button>
                     <button type="button" className="qms-btn qms-btn-primary" disabled={!canPrintReport} onClick={() => printAcceptanceBypass(draft)}><Printer size={15} aria-hidden="true" />طباعة</button>
+                    <button type="button" className="qms-btn qms-btn-ghost" disabled={!canPrintReport || Boolean(pdfBypassDraft)} onClick={() => void downloadAcceptanceBypassPdf(draft)} aria-busy={Boolean(pdfBypassDraft)}>
+                      <Download size={15} aria-hidden="true" />{pdfBypassDraft ? 'جارٍ تجهيز PDF…' : 'تنزيل PDF'}
+                    </button>
                     <button type="button" className="qms-btn qms-btn-ghost" disabled={savingBypassReport} onClick={async () => {
                       setSavingBypassReport(true);
                       try {
@@ -856,10 +954,13 @@ export const QualityReports: React.FC = () => {
                   qualityName: bypassForm.qualityName,
                   productionName: bypassForm.productionName,
                   handlingName: bypassForm.handlingName,
+                  signatures: bypassForm.signatures,
                   imageFiles: bypassForm.reportFiles || [],
                   existingImageRefs: bypassForm.imageRefs || [],
                   reportImageFiles: [],
                   existingReportImageRefs: bypassForm.reportImageRefs || [],
+                  reportReplacements: bypassForm.reportReplacements,
+                  reportRemovedPaths: bypassForm.reportRemovedPaths,
                 });
                 toast.success('تمت إضافة تقرير قبول التجاوز');
                 setBypassAddOpen(false);
@@ -884,6 +985,11 @@ export const QualityReports: React.FC = () => {
                   qualityName: report.qualityName,
                   productionName: report.productionName,
                   handlingName: report.handlingName,
+                  signatures: report.signatures !== undefined ? report.signatures : [
+                    { title: 'أخصائي الجودة', name: report.qualityName || '' },
+                    { title: 'مدير الإنتاج', name: report.productionName || '' },
+                    { title: 'مشرف الخط', name: report.handlingName || '' },
+                  ],
                   imageUrls: report.imageRefs.map((ref) => ref.imageUrl),
                   reportImageUrls: report.reportImageRefs.map((ref) => ref.imageUrl),
                   imageRefs: report.imageRefs,
@@ -936,10 +1042,13 @@ export const QualityReports: React.FC = () => {
                   qualityName: bypassForm.qualityName,
                   productionName: bypassForm.productionName,
                   handlingName: bypassForm.handlingName,
+                  signatures: bypassForm.signatures,
                   imageFiles: bypassForm.reportFiles || [],
                   existingImageRefs: bypassForm.imageRefs || [],
                   reportImageFiles: [],
                   existingReportImageRefs: bypassForm.reportImageRefs || [],
+                  reportReplacements: bypassForm.reportReplacements,
+                  reportRemovedPaths: bypassForm.reportRemovedPaths,
                 });
                 toast.success('تم حفظ تقرير قبول التجاوز');
                 setEditBypassOpen(false);
@@ -964,6 +1073,11 @@ export const QualityReports: React.FC = () => {
                   qualityName: report.qualityName,
                   productionName: report.productionName,
                   handlingName: report.handlingName,
+                  signatures: report.signatures !== undefined ? report.signatures : [
+                    { title: 'أخصائي الجودة', name: report.qualityName || '' },
+                    { title: 'مدير الإنتاج', name: report.productionName || '' },
+                    { title: 'مشرف الخط', name: report.handlingName || '' },
+                  ],
                   imageUrls: report.imageRefs.map((ref) => ref.imageUrl),
                   reportImageUrls: report.reportImageRefs.map((ref) => ref.imageUrl),
                   imageRefs: report.imageRefs,
@@ -1016,6 +1130,15 @@ export const QualityReports: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {pdfBypassDraft ? (
+        <div className="qms-bypass-pdf-staging" aria-hidden="true" inert>
+          <QualityAcceptanceBypassPrint
+            ref={bypassPdfRef}
+            draft={pdfBypassDraft}
+            printSettings={printTemplate}
+          />
+        </div>
+      ) : null}
     </QmsPage>
   );
 };

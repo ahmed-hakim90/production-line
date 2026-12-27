@@ -299,6 +299,7 @@ export interface QualityAcceptanceBypassReport {
   qualityName?: string;
   productionName?: string;
   handlingName?: string;
+  signatures?: Array<{ title: string; name: string }>;
   imageRefs: QualityPhotoRef[];
   reportImageRefs: QualityPhotoRef[];
   createdByUid: string;

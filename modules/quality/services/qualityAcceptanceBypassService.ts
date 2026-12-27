@@ -35,10 +35,13 @@ export interface AcceptanceBypassSaveInput {
   qualityName?: string;
   productionName?: string;
   handlingName?: string;
+  signatures?: Array<{ title: string; name: string }>;
   imageFiles: File[];
   existingImageRefs: QualityPhotoRef[];
   reportImageFiles: File[];
   existingReportImageRefs: QualityPhotoRef[];
+  reportReplacements?: Array<{ storagePath: string; file: File; kind: 'defect' | 'report' }>;
+  reportRemovedPaths?: string[];
 }
 
 const assertDate = (value: string) => {
@@ -92,8 +95,31 @@ export const qualityAcceptanceBypassService = {
         })),
       ]);
 
-    const imageRefs = await uploadPhotos(input.imageFiles, input.existingImageRefs, 'defect');
-    const reportImageRefs = await uploadPhotos(input.reportImageFiles, input.existingReportImageRefs, 'report');
+    const replacementPaths = new Set((input.reportReplacements || []).map((item) => item.storagePath));
+    const removedPaths = new Set(input.reportRemovedPaths || []);
+    const imageExisting = input.existingImageRefs.filter((item) => !replacementPaths.has(item.storagePath));
+    const reportExisting = input.existingReportImageRefs.filter((item) => !replacementPaths.has(item.storagePath));
+    const imageRefs = await uploadPhotos(input.imageFiles, imageExisting, 'defect');
+    const reportImageRefs = await uploadPhotos(input.reportImageFiles, reportExisting, 'report');
+    for (const replacement of input.reportReplacements || []) {
+      const uploaded = await storageService.replaceFile(
+        replacement.storagePath,
+        replacement.file,
+        'quality',
+        `${reportId}_${replacement.kind}`,
+        { companyId: tenantId },
+      );
+      const nextRef = { storagePath: uploaded.storagePath, imageUrl: uploaded.imageUrl, createdAt: uploaded.createdAt };
+      if (replacement.kind === 'defect') imageRefs.push(nextRef);
+      else reportImageRefs.push(nextRef);
+    }
+    for (const path of removedPaths) {
+      try {
+        await storageService.deleteFile(path);
+      } catch {
+        // Storage cleanup is best-effort; the document reference is removed regardless.
+      }
+    }
     const actor = currentQualityActor();
 
     const payload = stampTenant({
@@ -116,6 +142,10 @@ export const qualityAcceptanceBypassService = {
       qualityName: input.qualityName?.trim() || '',
       productionName: input.productionName?.trim() || '',
       handlingName: input.handlingName?.trim() || '',
+      signatures: (input.signatures || []).slice(0, 8).map((signature) => ({
+        title: signature.title.trim() || 'توقيع',
+        name: signature.name.trim(),
+      })),
       imageRefs,
       reportImageRefs,
       updatedAt: serverTimestamp(),

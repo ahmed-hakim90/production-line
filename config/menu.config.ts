@@ -659,6 +659,15 @@ export const MENU_CONFIG: MenuGroup[] = [
     ],
   },
   {
+    key: 'plan-receiving',
+    label: 'استلام الخطط',
+    icon: 'assignment_turned_in',
+    children: [
+      { key: 'plan-receiving-product-details', label: 'تفاصيل المنتجات', icon: 'inventory_2', path: '/plan-receiving/products', permission: 'quality.incoming.view', sectionLabel: 'الخطط' },
+      { key: 'plan-receiving-report', label: 'تقرير استلام الخطة', icon: 'assignment', path: '/plan-receiving/report', permission: 'quality.incoming.view', sectionLabel: 'الخطط' },
+    ],
+  },
+  {
     key: 'customers',
     label: 'العملاء',
     icon: 'groups',

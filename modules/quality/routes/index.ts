@@ -14,6 +14,8 @@ const QualityPlastic = lazyNamed(() => import('../pages/QualityPlastic'), 'Quali
 const QualityInjection = lazyNamed(() => import('../pages/QualityInjection'), 'QualityInjection');
 const QualitySettings = lazyNamed(() => import('../pages/QualitySettings'), 'QualitySettings');
 const ProductionQualityLink = lazyNamed(() => import('../pages/ProductionQualityLink'), 'ProductionQualityLink');
+const QualityPlanReceiving = lazyNamed(() => import('../pages/QualityPlanReceiving'), 'QualityPlanReceiving');
+const QualityPlanReceivingReport = lazyNamed(() => import('../pages/QualityPlanReceivingReport'), 'QualityPlanReceivingReport');
 
 const view: AppRouteDef['permission'] = 'quality.view';
 
@@ -31,6 +33,9 @@ export const QUALITY_ROUTES: AppRouteDef[] = [
   { path: '/quality/incoming/cartons', permission: 'quality.incoming.view', component: QualityCartons },
   { path: '/quality/incoming/plastic', permission: 'quality.incoming.view', component: QualityPlastic },
   { path: '/quality/injection', permission: 'quality.incoming.view', component: QualityInjection },
+  { path: '/plan-receiving/products', permission: 'quality.incoming.view', component: QualityPlanReceiving },
+  { path: '/plan-receiving/report', permission: 'quality.incoming.view', component: QualityPlanReceivingReport },
+  { path: '/quality/plan-receiving', redirectTo: '/plan-receiving/products' },
   { path: '/quality/settings', permission: 'quality.settings.view', component: QualitySettings },
   { path: '/quality/line-analytics', redirectTo: '/quality' },
   { path: '/quality/pallets', redirectTo: '/quality' },

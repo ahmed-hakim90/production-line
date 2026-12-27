@@ -2707,6 +2707,22 @@
       allow delete: if pl_qualityRead() && pl_qualityCanDelete();
     }
 
+    match /quality_plan_receiving/{docId} {
+      allow read: if pl_qualityRead();
+      allow create: if pl_qualityCreate() && (pl_qualityCanIncoming() || pl_hasErpPermission('quality.settings.manage'))
+        && request.resource.data.productId is string
+        && request.resource.data.productId.size() > 0
+        && request.resource.data.productName is string
+        && request.resource.data.productName.size() > 0
+        && request.resource.data.components is list
+        && request.resource.data.components.size() > 0;
+      allow update: if (pl_sameTenantOrLegacyUpdate() || pl_superAdminTenantScopedUpdateOk())
+        && (pl_qualityCanIncoming() || pl_hasErpPermission('quality.settings.manage'))
+        && request.resource.data.tenantId == resource.data.tenantId
+        && request.resource.data.components is list;
+      allow delete: if pl_qualityRead() && (pl_qualityCanIncoming() || pl_hasErpPermission('quality.settings.manage'));
+    }
+
     match /quality_scrap_reasons/{docId} {
       allow read: if pl_qualityScrapRead() && (pl_sameTenantOrLegacyRead() || pl_isSuperAdmin());
       allow create: if pl_qualityCreate() && pl_qualityCanScrap()

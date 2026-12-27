@@ -1670,8 +1670,16 @@
 }
 .qms-bypass-report-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 12px;
+}
+.qms-bypass-pdf-staging {
+  position: fixed;
+  top: 0;
+  inset-inline-start: -10000px;
+  z-index: -1;
+  width: 1122px;
+  pointer-events: none;
 }
 .qms-bypass-report-card {
   min-width: 0;
@@ -1721,7 +1729,7 @@
 .qms-bypass-report-card dd {
   margin: 0;
   color: #1e293b;
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   font-weight: 800;
 }
 .qms-bypass-report-card p {
@@ -1767,6 +1775,123 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+.qms-bypass-signatures {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 12px;
+}
+.qms-bypass-existing-images {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 12px;
+}
+.qms-bypass-existing-images > b { grid-column: 1 / -1; }
+.qms-bypass-existing-image {
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 6px;
+}
+.qms-bypass-existing-image img {
+  width: 100%;
+  height: 110px;
+  object-fit: contain;
+  background: #fff;
+}
+.qms-bypass-existing-image .qms-row {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+@media (max-width: 720px) {
+  .qms-bypass-existing-images { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.qms-bypass-signature-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.qms-plan-components {
+  display: grid;
+  gap: 10px;
+}
+.qms-plan-component-row {
+  display: grid;
+  grid-template-columns: 28px repeat(4, minmax(0, 1fr)) auto auto;
+  align-items: end;
+  gap: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px;
+}
+.qms-plan-component-row > b {
+  padding-bottom: 8px;
+  text-align: center;
+}
+.qms-plan-component-image img {
+  width: 100%;
+  height: 70px;
+  object-fit: contain;
+}
+.qms-plan-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+.qms-plan-card {
+  border: 1px solid #dbe3ef;
+  border-radius: 12px;
+  padding: 12px;
+}
+.qms-plan-card h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.qms-plan-card p {
+  color: #64748b;
+  font-size: 0.78rem;
+}
+.qms-plan-pdf-staging {
+  position: fixed;
+  top: 0;
+  inset-inline-start: -10000px;
+  z-index: -1;
+  width: 1122px;
+  pointer-events: none;
+}
+.qms-plan-report-form {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.qms-plan-report-table-wrap {
+  overflow-x: auto;
+}
+.qms-plan-report-table th,
+.qms-plan-report-table td {
+  min-width: 120px;
+  vertical-align: middle;
+}
+.qms-plan-report-table th {
+  text-align: center;
+}
+.qms-plan-report-table td input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin: auto;
+  display: block;
+}
+@media (max-width: 720px) {
+  .qms-bypass-signature-row { grid-template-columns: 1fr; }
+  .qms-plan-component-row { grid-template-columns: 1fr; }
+  .qms-plan-report-form { grid-template-columns: 1fr; }
 }
 .qms-bypass-edit-grid label {
   min-width: 0;
