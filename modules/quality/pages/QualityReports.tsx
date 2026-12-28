@@ -159,7 +159,7 @@ function BypassReportForm({
           <button type="button" className="qms-btn qms-btn-ghost" disabled={signatures.length >= 8} onClick={() => patch({ signatures: [...signatures, { title: 'توقيع', name: '' }] })}>إضافة توقيع</button>
         </div>
         {signatures.map((signature, index) => (
-          <div className="qms-bypass-signature-row" key={`${signature.title}-${index}`}>
+          <div className="qms-bypass-signature-row" key={index}>
             <label><span className="qms-label">عنوان التوقيع</span><input className="qms-input" value={signature.title} onChange={(event) => patch({ signatures: signatures.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item) })} /></label>
             <label><span className="qms-label">الاسم</span><input className="qms-input" value={signature.name} onChange={(event) => patch({ signatures: signatures.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item) })} /></label>
             <button type="button" className="qms-btn qms-btn-ghost" onClick={() => patch({ signatures: signatures.filter((_, itemIndex) => itemIndex !== index) })}>حذف التوقيع</button>

@@ -96,14 +96,12 @@ export const qualityAcceptanceBypassService = {
       ]);
 
     const replacementPaths = new Set((input.reportReplacements || []).map((item) => item.storagePath));
-    const removedPaths = new Set(input.reportRemovedPaths || []);
     const imageExisting = input.existingImageRefs.filter((item) => !replacementPaths.has(item.storagePath));
     const reportExisting = input.existingReportImageRefs.filter((item) => !replacementPaths.has(item.storagePath));
     const imageRefs = await uploadPhotos(input.imageFiles, imageExisting, 'defect');
     const reportImageRefs = await uploadPhotos(input.reportImageFiles, reportExisting, 'report');
     for (const replacement of input.reportReplacements || []) {
-      const uploaded = await storageService.replaceFile(
-        replacement.storagePath,
+      const uploaded = await storageService.uploadImage(
         replacement.file,
         'quality',
         `${reportId}_${replacement.kind}`,
@@ -112,13 +110,6 @@ export const qualityAcceptanceBypassService = {
       const nextRef = { storagePath: uploaded.storagePath, imageUrl: uploaded.imageUrl, createdAt: uploaded.createdAt };
       if (replacement.kind === 'defect') imageRefs.push(nextRef);
       else reportImageRefs.push(nextRef);
-    }
-    for (const path of removedPaths) {
-      try {
-        await storageService.deleteFile(path);
-      } catch {
-        // Storage cleanup is best-effort; the document reference is removed regardless.
-      }
     }
     const actor = currentQualityActor();
 
@@ -163,6 +154,14 @@ export const qualityAcceptanceBypassService = {
         createdByUid: actor.uid,
         createdByName: actor.name,
       });
+    }
+    // Only after the report is saved, so a failed save never leaves it pointing at deleted photos.
+    for (const path of new Set([...replacementPaths, ...(input.reportRemovedPaths || [])])) {
+      try {
+        await storageService.deleteFile(path);
+      } catch {
+        // Storage cleanup is best-effort; the document reference is removed regardless.
+      }
     }
     await auditQuality('QUALITY_EXPORT_DOCUMENT', input.id ? 'تعديل تقرير قبول بتجاوز' : 'إضافة تقرير قبول بتجاوز', {
       reportId,

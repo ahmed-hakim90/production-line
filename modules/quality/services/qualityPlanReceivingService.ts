@@ -49,6 +49,10 @@ export interface QualityPlanReceivingSaveInput {
 
 const safeDocId = (value: string) => String(value || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
 
+/** storage.rules grants incoming-quality managers upload rights on this prefix only. */
+const planReceivingPhotoDocId = (planId: string, componentId: string) =>
+  `plan_receiving_${planId}_${safeDocId(componentId) || 'part'}`;
+
 export const qualityPlanReceivingService = {
   async list(): Promise<QualityPlanReceiving[]> {
     assertAnyQualityPermission(['quality.incoming.view', 'quality.settings.view', 'quality.settings.manage']);
@@ -66,7 +70,8 @@ export const qualityPlanReceivingService = {
     const planId = `${safeDocId(tenantId)}__${productId}`;
     const existing = await this.list().then((plans) => plans.find((plan) => plan.id === planId));
     const actor = currentQualityActor();
-    const components = [];
+    const components: QualityPlanReceiving['components'] = [];
+    const replacedPaths: string[] = [];
 
     for (const component of input.components) {
       const name = component.name.trim();
@@ -75,17 +80,14 @@ export const qualityPlanReceivingService = {
       if (!Number.isFinite(quantity) || quantity < 1) throw new Error(`العدد للجزء «${name}» غير صالح.`);
 
       let imageRef = component.removeImage ? undefined : component.imageRef;
-      if (component.removeImage && component.imageRef?.storagePath) {
-        await storageService.deleteFile(component.imageRef.storagePath).catch(() => {});
+      if (component.imageRef?.storagePath && (component.removeImage || component.imageFile)) {
+        replacedPaths.push(component.imageRef.storagePath);
       }
       if (component.imageFile) {
-        if (component.imageRef?.storagePath) {
-          await storageService.deleteFile(component.imageRef.storagePath).catch(() => {});
-        }
         const uploaded = await storageService.uploadImage(
           component.imageFile,
           'quality',
-          `${planId}_${safeDocId(component.id) || 'part'}`,
+          planReceivingPhotoDocId(planId, component.id),
           { companyId: tenantId },
         );
         imageRef = { storagePath: uploaded.storagePath, imageUrl: uploaded.imageUrl, createdAt: uploaded.createdAt };
@@ -112,6 +114,8 @@ export const qualityPlanReceivingService = {
       updatedByName: actor.name,
     });
     await setDoc(qmsDoc(QMS_COLLECTIONS.PLAN_RECEIVING, planId), payload, { merge: true });
+    // Old photos go only after the plan is saved, so a failed save never leaves it pointing at a deleted file.
+    for (const path of replacedPaths) await storageService.deleteFile(path).catch(() => {});
     return { id: planId, ...payload };
   },
 

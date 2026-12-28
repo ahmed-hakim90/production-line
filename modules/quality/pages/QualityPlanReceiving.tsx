@@ -33,6 +33,7 @@ export const QualityPlanReceiving: React.FC = () => {
   const { printDocument } = usePrintEngine();
   const [plans, setPlans] = useState<QualityPlanReceivingRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState('');
   const [components, setComponents] = useState<ComponentDraft[]>([emptyComponent()]);
@@ -45,6 +46,7 @@ export const QualityPlanReceiving: React.FC = () => {
     setLoading(true);
     try {
       setPlans(await qualityPlanReceivingService.list());
+      setLoaded(true);
     } catch (error) {
       toast.error(qualityUserMessage(error, 'تعذر تحميل خطط استلام المنتجات'));
     } finally {
@@ -55,15 +57,18 @@ export const QualityPlanReceiving: React.FC = () => {
   useEffect(() => { void load(); }, []);
 
   const selectProduct = (productId: string) => {
+    // Before the saved plans arrive an existing plan would open empty, and saving would overwrite it.
+    if (!loaded) {
+      toast.error('انتظر تحميل الخطط المحفوظة أولًا.');
+      return;
+    }
     setSelectedProductId(productId);
-    const product = masters.products.find((item) => item.id === productId);
     const plan = plans.find((item) => item.productId === productId);
     if (plan) {
       setComponents(plan.components.map((component) => ({ ...component })));
     } else {
-      setComponents([{ ...emptyComponent(), name: '', code: '', quantity: 1 }]);
+      setComponents([emptyComponent()]);
     }
-    if (!product) return;
   };
 
   const save = async () => {
@@ -74,12 +79,13 @@ export const QualityPlanReceiving: React.FC = () => {
     }
     setSaving(true);
     try {
-      await qualityPlanReceivingService.save({
+      const saved = await qualityPlanReceivingService.save({
         productId: product.id,
         productName: product.name,
         productCode: product.code || '',
         components,
       });
+      setComponents(saved.components.map((component) => ({ ...component })));
       toast.success('تم حفظ خطة استلام المنتج.');
       await load();
     } catch (error) {
