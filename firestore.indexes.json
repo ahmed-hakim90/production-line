@@ -105,6 +105,14 @@
       ]
     },
     {
+      "collectionGroup": "quality_plan_receiving_reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tenantId", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "quality_carton_receipts",
       "queryScope": "COLLECTION",
       "fields": [

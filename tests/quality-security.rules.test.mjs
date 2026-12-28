@@ -945,5 +945,48 @@ await assertSucceeds(manager.collection('quality_acceptance_bypass_reports').doc
 await assertFails(viewer.collection('quality_acceptance_bypass_reports').doc('bypass-a').delete());
 await assertSucceeds(manager.collection('quality_acceptance_bypass_reports').doc('bypass-a').delete());
 
+// Saved plan-receiving reports.
+const planReport = (uid, tenantId = 'tenantA', extra = {}) => ({
+  tenantId, moduleSource: 'qms', planId: 'tenantA__p1', productId: 'p1', productName: 'منتج', productCode: 'P-1',
+  date: '2026-12-28', quantity: 10, lineId: 'line-1', lineName: 'خط 1',
+  rows: Array.from({ length: 30 }, (_, i) => ({ componentId: `part_${i}`, name: 'قطعة', requiredQuantity: 10, defectQuantity: 0 })),
+  createdByUid: uid, createdByName: 'x', updatedByUid: uid, updatedByName: 'x', ...extra,
+});
+const planUsers = {
+  prManage: { 'quality.incoming.view': true, 'quality.incoming.manage': true },
+  prInspect: { 'quality.view': true, 'quality.inspect': true },
+  prSettings: { 'quality.view': true, 'quality.settings.manage': true },
+  prViewer: { 'quality.incoming.view': true, 'quality.incoming.manage': false, 'quality.inspect': true },
+  prStranger: { 'products.view': true },
+};
+await testEnv.withSecurityRulesDisabled(async (context) => {
+  const seed = async (uid, tenantId, permissions) => {
+    await context.firestore().doc(`roles/${uid}`).set({ tenantId, permissions });
+    await context.firestore().doc(`users/${uid}`).set({ tenantId, isActive: true, isSuperAdmin: false, roleId: uid });
+  };
+  for (const [uid, permissions] of Object.entries(planUsers)) await seed(uid, 'tenantA', permissions);
+  await seed('prOther', 'tenantB', planUsers.prManage);
+});
+const planReports = (uid) => testEnv.authenticatedContext(uid).firestore().collection('quality_plan_receiving_reports');
+const planRange = (uid, tenantId) => planReports(uid).where('tenantId', '==', tenantId)
+  .where('date', '>=', '2026-12-01').where('date', '<=', '2026-12-31').get();
+for (const uid of ['prManage', 'prInspect', 'prSettings']) {
+  await assertSucceeds(planReports(uid).doc(uid).set(planReport(uid)));
+  await assertSucceeds(planReports(uid).doc(uid).update({ quantity: 12, updatedByUid: uid }));
+  await assertFails(planReports(uid).doc(uid).delete());
+}
+await assertSucceeds(planReports('prInspect').doc('prManage').update({ quantity: 9, updatedByUid: 'prInspect' }));
+await assertFails(planReports('prManage').doc('prManage').update({ createdByUid: 'prInspect', updatedByUid: 'prManage' }));
+await assertFails(planReports('prManage').doc('prManage').update({ tenantId: 'tenantB', updatedByUid: 'prManage' }));
+await assertFails(planReports('prManage').doc('forged').set(planReport('prInspect')));
+await assertFails(planReports('prManage').doc('empty').set(planReport('prManage', 'tenantA', { rows: [] })));
+await assertFails(planReports('prManage').doc('foreign').set(planReport('prManage', 'tenantB')));
+for (const uid of ['prViewer', 'prStranger']) await assertFails(planReports(uid).doc(uid).set(planReport(uid)));
+await assertSucceeds(planRange('prViewer', 'tenantA'));
+await assertFails(planRange('prStranger', 'tenantA'));
+await assertFails(planRange('prOther', 'tenantA'));
+await assertFails(planReports('prOther').get());
+await assertFails(planReports('prOther').doc('prManage').get());
+
 await testEnv.cleanup();
 console.log(`quality security rules passed on firestore ${process.env.FIRESTORE_EMULATOR_HOST} storage ${process.env.FIREBASE_STORAGE_EMULATOR_HOST}`);

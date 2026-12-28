@@ -49,6 +49,7 @@ export const QMS_COLLECTIONS = {
   SAVED_FILTERS: 'quality_saved_filters',
   WORKERS: 'quality_workers_assignments',
   PLAN_RECEIVING: 'quality_plan_receiving',
+  PLAN_RECEIVING_REPORTS: 'quality_plan_receiving_reports',
 } as const;
 
 export function qmsCollection(name: string): CollectionReference {
