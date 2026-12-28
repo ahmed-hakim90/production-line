@@ -1,17 +1,24 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { FileDown, FileSpreadsheet, Printer } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FileDown, FilePlus2, FileSpreadsheet, Pencil, Printer, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { useAppStore } from '@/store/useAppStore';
+import { getTodayDateString } from '@/utils/calculations';
+import { usePermission } from '@/utils/permissions';
 import { usePrintEngine } from '@/utils/printManager';
 import { exportToPDF, waitForExportPaint } from '@/utils/reportExport';
 import { MasterSelect, QmsPage, useQualityMasters } from '../qms/QmsChrome';
 import {
   QualityPlanReceivingReportPrint,
+  type QualityPlanReceivingReportData,
   type QualityPlanReceivingReportRow,
 } from '../components/QualityPlanReceivingReportPrint';
 import { qualityPlanReceivingService, type QualityPlanReceiving } from '../services/qualityPlanReceivingService';
+import {
+  qualityPlanReceivingReportService,
+  type QualityPlanReceivingSavedReport,
+} from '../services/qualityPlanReceivingReportService';
 import { qualityUserMessage } from '../services/qualityGateway';
 import '../qms/qms.css';
 
@@ -45,12 +52,37 @@ export const QualityPlanReceivingReport: React.FC = () => {
   const [plans, setPlans] = useState<QualityPlanReceiving[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [productId, setProductId] = useState('');
-  const [date, setDate] = useState('');
+  const [date, setDate] = useState(getTodayDateString);
   const [quantity, setQuantity] = useState(0);
   const [lineId, setLineId] = useState('');
   const [rows, setRows] = useState<QualityPlanReceivingReportRow[]>([]);
   const [pdfVisible, setPdfVisible] = useState(false);
   const pdfRef = useRef<HTMLDivElement>(null);
+  /** The saved report being corrected; null while filling a new one. */
+  const [openReport, setOpenReport] = useState<QualityPlanReceivingSavedReport | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<QualityPlanReceivingSavedReport[]>([]);
+  const [savedLoading, setSavedLoading] = useState(true);
+  const [savedError, setSavedError] = useState('');
+  const [from, setFrom] = useState(() => `${getTodayDateString().slice(0, 7)}-01`);
+  const [to, setTo] = useState(getTodayDateString);
+  const { can } = usePermission();
+  const canManage = can('quality.incoming.manage') || can('quality.settings.manage');
+
+  const loadSaved = useCallback(async () => {
+    setSavedLoading(true);
+    setSavedError('');
+    try {
+      setSaved(await qualityPlanReceivingReportService.listRange(from, to));
+    } catch (error) {
+      setSaved([]);
+      setSavedError(qualityUserMessage(error, 'تعذر تحميل التقارير المحفوظة'));
+    } finally {
+      setSavedLoading(false);
+    }
+  }, [from, to]);
+
+  useEffect(() => { void loadSaved(); }, [loadSaved]);
 
   useEffect(() => {
     qualityPlanReceivingService.list()
@@ -70,6 +102,16 @@ export const QualityPlanReceivingReport: React.FC = () => {
       toast.error('انتظر تحميل الخطط المحفوظة أولًا.');
       return;
     }
+    if (!nextProductId) {
+      setOpenReport(null);
+      setProductId('');
+      setRows([]);
+      return;
+    }
+    if (openReport && nextProductId !== openReport.productId) {
+      setOpenReport(null);
+      toast.info('تم بدء تقرير جديد للمنتج المختار، والتقرير المحفوظ لم يتغير.');
+    }
     setProductId(nextProductId);
     const plan = plans.find((item) => item.productId === nextProductId);
     if (!plan) {
@@ -81,12 +123,11 @@ export const QualityPlanReceivingReport: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!selectedPlan) return;
     setRows((current) => current.map((row) => ({
       ...row,
       requiredQuantity: quantity * row.unitQuantity,
     })));
-  }, [quantity, selectedPlan?.id]);
+  }, [quantity]);
 
   const patchRow = (index: number, patch: Partial<QualityPlanReceivingReportRow>) => {
     setRows((current) => withRemaining(
@@ -94,20 +135,63 @@ export const QualityPlanReceivingReport: React.FC = () => {
     ));
   };
 
-  const reportData = {
+  const reportData: QualityPlanReceivingReportData = {
     date,
     quantity,
-    productName: product?.name || plans.find((item) => item.productId === productId)?.productName || '',
-    productCode: product?.code || plans.find((item) => item.productId === productId)?.productCode || '',
-    lineName: selectedLine?.name || '',
+    productName: openReport?.productName || product?.name || selectedPlan?.productName || '',
+    productCode: openReport ? openReport.productCode : product?.code || selectedPlan?.productCode || '',
+    lineName: selectedLine?.name || (openReport?.lineId === lineId ? openReport?.lineName : '') || '',
     rows,
   };
 
-  const printReport = () => {
+  const startNew = () => {
+    setOpenReport(null);
+    setProductId('');
+    setDate(getTodayDateString());
+    setQuantity(0);
+    setLineId('');
+    setRows([]);
+  };
+
+  const openSaved = (report: QualityPlanReceivingSavedReport) => {
+    setOpenReport(report);
+    setProductId(report.productId);
+    setDate(report.date);
+    setQuantity(report.quantity);
+    setLineId(report.lineId);
+    setRows(report.rows.map((row) => ({ ...row })));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await qualityPlanReceivingReportService.save({
+        ...reportData,
+        id: openReport?.id,
+        planId: openReport?.planId || selectedPlan?.id || '',
+        productId,
+        lineId,
+      });
+      toast.success(openReport ? 'تم حفظ تعديل التقرير.' : 'تم حفظ تقرير استلام الخطة.');
+      startNew();
+      // Keep the saved report visible in the list; changing the range reloads it.
+      if (date < from) setFrom(date);
+      else if (date > to) setTo(date);
+      else await loadSaved();
+    } catch (error) {
+      toast.error(qualityUserMessage(error, 'تعذر حفظ تقرير استلام الخطة'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const printReport = (data: QualityPlanReceivingReportData) => {
     printDocument({
-      documentTitle: `تقرير-استلام-خطة-${reportData.productCode || reportData.productName || 'منتج'}`,
+      documentTitle: `تقرير-استلام-خطة-${data.productCode || data.productName || 'منتج'}`,
       printSettings: printTemplate,
-      render: (ref) => <QualityPlanReceivingReportPrint ref={ref} data={reportData} printSettings={printTemplate} />,
+      render: (ref) => <QualityPlanReceivingReportPrint ref={ref} data={data} printSettings={printTemplate} />,
     });
   };
 
@@ -158,20 +242,35 @@ export const QualityPlanReceivingReport: React.FC = () => {
   };
 
   return (
-    <QmsPage title="تقرير استلام الخطة" subtitle="تعبئة تقرير استلام الخطة وطباعته أو تنزيله بصيغة Excel وPDF." actions={
+    <QmsPage title="تقرير استلام الخطة" subtitle="تعبئة تقرير استلام الخطة وحفظه، ثم طباعته أو تنزيله بصيغة Excel وPDF." actions={
       <div className="qms-row">
-        <button type="button" className="qms-btn qms-btn-ghost" onClick={printReport}><Printer size={16} />طباعة</button>
+        <button type="button" className="qms-btn qms-btn-ghost" onClick={() => printReport(reportData)}><Printer size={16} />طباعة</button>
         <button type="button" className="qms-btn qms-btn-ghost" onClick={downloadExcel}><FileSpreadsheet size={16} />Excel</button>
-        <button type="button" className="qms-btn qms-btn-primary" disabled={pdfVisible} onClick={() => void downloadPdf()}><FileDown size={16} />PDF</button>
+        <button type="button" className="qms-btn qms-btn-ghost" disabled={pdfVisible} onClick={() => void downloadPdf()}><FileDown size={16} />PDF</button>
+        {canManage ? (
+          <button type="button" className="qms-btn qms-btn-primary" disabled={saving || !productId || !rows.length} onClick={() => void save()}>
+            <Save size={16} />{saving ? 'جارٍ الحفظ…' : openReport ? 'حفظ التعديل' : 'حفظ التقرير'}
+          </button>
+        ) : null}
       </div>
     }>
+      {openReport ? (
+        <section className="qms-card qms-row" role="status" style={{ justifyContent: 'space-between' }}>
+          <b>تقرير محفوظ: {openReport.productName} بتاريخ {openReport.date}، سجّله {openReport.createdByName}</b>
+          <button type="button" className="qms-btn qms-btn-ghost" onClick={startNew}><FilePlus2 size={16} />تقرير جديد</button>
+        </section>
+      ) : null}
       <section className="qms-card qms-plan-report-form">
         <MasterSelect
           label="الصنف - الموديل"
           value={productId}
           onChange={selectProduct}
           placeholder="اختر المنتج"
-          options={masters.products.map((item) => ({ value: item.id, label: item.code ? `${item.name} (${item.code})` : item.name }))}
+          options={[
+            ...(openReport && !masters.products.some((item) => item.id === openReport.productId)
+              ? [{ value: openReport.productId, label: openReport.productName }] : []),
+            ...masters.products.map((item) => ({ value: item.id, label: item.code ? `${item.name} (${item.code})` : item.name })),
+          ]}
         />
         <label><span className="qms-label">التاريخ</span><input className="qms-input" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
         <label><span className="qms-label">الكمية</span><input className="qms-input" type="number" min={0} value={quantity || ''} onChange={(event) => setQuantity(Number(event.target.value))} /></label>
@@ -180,7 +279,11 @@ export const QualityPlanReceivingReport: React.FC = () => {
           value={lineId}
           onChange={setLineId}
           placeholder="اختر الخط"
-          options={masters.lines.map((line) => ({ value: line.id, label: line.name }))}
+          options={[
+            ...(openReport && !masters.lines.some((line) => line.id === openReport.lineId)
+              ? [{ value: openReport.lineId, label: openReport.lineName }] : []),
+            ...masters.lines.map((line) => ({ value: line.id, label: line.name })),
+          ]}
         />
       </section>
 
@@ -218,6 +321,8 @@ export const QualityPlanReceivingReport: React.FC = () => {
                     });
                   }}>
                     <option value="">اختر القطعة</option>
+                    {row.componentId && !selectedPlan?.components.some((item) => item.id === row.componentId)
+                      ? <option value={row.componentId}>{row.name}</option> : null}
                     {selectedPlan?.components.map((component) => <option key={component.id} value={component.id}>{component.name}</option>)}
                   </select>
                 </td>
@@ -251,6 +356,47 @@ export const QualityPlanReceivingReport: React.FC = () => {
               const component = selectedPlan.components.find((item) => item.id === select?.value);
               if (component) setRows((current) => withRemaining([...current, rowFor(component, quantity)]));
             }}>إضافة صف</button>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="qms-card" aria-label="التقارير المحفوظة" style={{ display: 'grid', gap: 12 }}>
+        <div className="qms-row">
+          <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, flex: 1 }}>التقارير المحفوظة</h2>
+          <label><span className="qms-label">من تاريخ</span><input className="qms-input" type="date" value={from} max={to} onChange={(event) => { if (event.target.value) setFrom(event.target.value); }} /></label>
+          <label><span className="qms-label">إلى تاريخ</span><input className="qms-input" type="date" value={to} min={from} onChange={(event) => { if (event.target.value) setTo(event.target.value); }} /></label>
+        </div>
+        {savedError ? (
+          <div className="qms-row" role="alert">
+            <span>{savedError}</span>
+            <button type="button" className="qms-btn qms-btn-ghost" onClick={() => void loadSaved()}>إعادة المحاولة</button>
+          </div>
+        ) : null}
+        {savedLoading ? <p className="qms-muted">جارٍ تحميل التقارير…</p> : null}
+        {!savedLoading && !savedError && !saved.length ? <p className="qms-muted">لا توجد تقارير محفوظة في هذه الفترة.</p> : null}
+        {!savedLoading && saved.length ? (
+          <div className="qms-table-wrap">
+            <table className="qms-table">
+              <thead><tr><th>التاريخ</th><th>المنتج</th><th>الخط</th><th>الكمية</th><th>سجّله</th><th>آخر تعديل</th><th>إجراء</th></tr></thead>
+              <tbody>
+                {saved.map((report) => (
+                  <tr key={report.id}>
+                    <td style={{ whiteSpace: 'nowrap' }}>{report.date}</td>
+                    <td>{report.productName}{report.productCode ? ` (${report.productCode})` : ''}</td>
+                    <td>{report.lineName || '—'}</td>
+                    <td>{report.quantity}</td>
+                    <td>{report.createdByName}</td>
+                    <td>{report.updatedByName}</td>
+                    <td>
+                      <div className="qms-row">
+                        <button type="button" className="qms-btn qms-btn-ghost" onClick={() => openSaved(report)}><Pencil size={15} />{canManage ? 'فتح وتعديل' : 'فتح'}</button>
+                        <button type="button" className="qms-btn qms-btn-ghost" onClick={() => printReport(report)}><Printer size={15} />طباعة</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         ) : null}
       </section>
