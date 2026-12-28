@@ -853,6 +853,21 @@ await assertFails(manager.collection('quality_line_sample_pulls').doc('pull-tran
   lineId: 'line-2',
   stationId: 'station-1',
 }));
+// Moving pulls: a source and its defects go in one batch. Once the source is gone its defects can no longer be deleted.
+await testEnv.withSecurityRulesDisabled(async (context) => {
+  for (const id of ['pull-move-source', 'pull-move-deleted']) {
+    const ref = context.firestore().collection('quality_line_sample_pulls').doc(id);
+    if (id === 'pull-move-source') await ref.set({ tenantId: 'tenantA', status: 'completed', defectCount: 1 });
+    await ref.collection('defects').doc('scratch').set({ tenantId: 'tenantA', reasonId: 'scratch', reasonLabel: 'خدش', count: 1 });
+  }
+});
+const orphanDefect = manager.collection('quality_line_sample_pulls').doc('pull-move-deleted').collection('defects').doc('scratch');
+await assertFails(orphanDefect.delete());
+const moveSource = manager.collection('quality_line_sample_pulls').doc('pull-move-source');
+const moveBatch = manager.batch();
+moveBatch.delete(moveSource.collection('defects').doc('scratch'));
+moveBatch.delete(moveSource);
+await assertSucceeds(moveBatch.commit());
 await assertSucceeds(inspector.collection('quality_line_sample_pulls').doc('pull-ok').get());
 await assertSucceeds(manager.collection('quality_workers_assignments').doc('tenantA__emp-a').update({
   lineIds: [],

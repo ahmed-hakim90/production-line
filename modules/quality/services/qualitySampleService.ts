@@ -1,6 +1,7 @@
-import { addDoc, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { addDoc, deleteDoc, doc, getDoc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { assertIsoDate, assertRequiredText, assertSampleCount, resolveLinePullDecision, totalLinePullSampleCount, validateAdditionalInspectorAssignments } from '../domain/samples';
+import { mapLimited } from '../domain/mapLimited';
 import { assertSectorMatch, type QualitySector } from '../domain/sector';
 import { localTimeHm } from '../domain/time';
 import type { QualityAdditionalInspector, QualityDefectLine, QualityHourlySample, QualityLinePull, QualityPeriodStatus, QualityStaffAssignment, QualityTechnician } from '../model';
@@ -9,6 +10,7 @@ import { qualitySettingsService } from './qualitySettingsService';
 import { notificationService } from '@/services/notificationService';
 import { supervisorLineAssignmentService } from '@/modules/production/services/supervisorLineAssignmentService';
 import {
+  CHILD_READ_CONCURRENCY,
   QMS_COLLECTIONS,
   activeTenantId,
   assertAnyQualityPermission,
@@ -18,35 +20,17 @@ import {
   listByTenant,
   listByTenantDate,
   listByTenantDateRange,
-  qmsChildCollection,
   qmsChildDoc,
   qmsCollection,
   qmsDoc,
+  readChildDocs,
   readQualityDoc,
   stampTenant,
 } from './qualityGateway';
 
 async function loadSampleDefects(parentCollection: string, parentId: string): Promise<QualityDefectLine[]> {
-  const [defectsSnap, historySnap] = await Promise.all([
-    getDocs(qmsChildCollection(parentCollection, parentId, 'defects')),
-    getDocs(qmsChildCollection(parentCollection, parentId, 'defect_history')),
-  ]);
-  const defects = new Map<string, QualityDefectLine>();
-  defectsSnap.docs.forEach((item) => {
-    const defect = { id: item.id, ...item.data() } as QualityDefectLine;
-    defects.set(defect.reasonId, defect);
-  });
-  historySnap.docs.forEach((item) => {
-    const defect = { id: item.id, ...item.data() } as QualityDefectLine;
-    const current = defects.get(defect.reasonId);
-    if (!current || Number(defect.count) > Number(current.count)) {
-      defects.set(defect.reasonId, {
-        ...defect,
-        count: Math.max(Number(defect.count) || 0, Number(current?.count) || 0),
-      });
-    }
-  });
-  return [...defects.values()];
+  const snap = await readChildDocs(parentCollection, parentId, 'defects');
+  return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as QualityDefectLine);
 }
 
 async function resolveAdditionalInspectors(
@@ -81,8 +65,9 @@ async function replaceChildDefects(
   defects: QualityDefectLine[],
   parentPatch?: Record<string, unknown>,
 ) {
-  const existing = await getDocs(qmsChildCollection(parentCollection, parentId, 'defects'));
+  const existing = await readChildDocs(parentCollection, parentId, 'defects');
   const batch = writeBatch(db);
+  existing.docs.forEach((item) => batch.delete(item.ref));
   const grouped = new Map<string, QualityDefectLine>();
   defects.forEach((defect) => {
     const previous = grouped.get(defect.reasonId);
@@ -94,12 +79,7 @@ async function replaceChildDefects(
       }
       : defect);
   });
-  const existingCounts = new Map(existing.docs.map((item) => {
-    const data = item.data() as QualityDefectLine;
-    return [data.reasonId, Number(data.count) || 0];
-  }));
-  grouped.forEach((defect, reasonId) => {
-    const preservedCount = Math.max(existingCounts.get(reasonId) || 0, Number(defect.count) || 0);
+  grouped.forEach((defect) => {
     const ref = qmsChildDoc(
       parentCollection,
       parentId,
@@ -111,22 +91,10 @@ async function replaceChildDefects(
       reasonId: defect.reasonId,
       reasonCode: defect.reasonCode,
       reasonLabel: defect.reasonLabel,
-      count: preservedCount,
+      count: defect.count,
       notes: defect.notes || '',
       inspectorEmployeeId: defect.inspectorEmployeeId || '',
       inspectorName: defect.inspectorName || '',
-    });
-    const historyId = `${Date.now()}_${reasonId.replace(/[^A-Za-z0-9_-]/g, '_')}_${Math.random().toString(36).slice(2)}`;
-    batch.set(qmsChildDoc(parentCollection, parentId, 'defect_history', historyId), {
-      tenantId,
-      reasonId: defect.reasonId,
-      reasonCode: defect.reasonCode,
-      reasonLabel: defect.reasonLabel,
-      count: Number(defect.count) || 0,
-      notes: defect.notes || '',
-      inspectorEmployeeId: defect.inspectorEmployeeId || '',
-      inspectorName: defect.inspectorName || '',
-      recordedAt: serverTimestamp(),
     });
   });
   if (parentPatch) batch.update(qmsDoc(parentCollection, parentId), parentPatch);
@@ -544,7 +512,7 @@ export const qualitySampleService = {
     const rejectLimit = input.rejectLimit;
     const decisionMode = input.decisionMode || 'auto';
     const palletRejected = resolveLinePullDecision(defectCount, rejectLimit, decisionMode);
-    const existingDefects = await getDocs(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defects'));
+    const existingDefects = await readChildDocs(QMS_COLLECTIONS.LINE_PULLS, id, 'defects');
     if (defectCount > 0 || existingDefects.size > 0) assertQualityPermission('quality.defects.record');
     const actor = currentQualityActor();
     await replaceChildDefects(QMS_COLLECTIONS.LINE_PULLS, id, pull.tenantId, input.defects, {
@@ -583,7 +551,7 @@ export const qualitySampleService = {
     const defectCount = defects.reduce((sum, defect) => sum + defect.count, 0);
     const inspectedCount = totalLinePullSampleCount(pull);
     if (defectCount > inspectedCount) throw new Error('عدد العيوب لا يمكن أن يتجاوز إجمالي العينات المفحوصة.');
-    const existingDefects = await getDocs(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defects'));
+    const existingDefects = await readChildDocs(QMS_COLLECTIONS.LINE_PULLS, id, 'defects');
     if (defectCount > 0 || existingDefects.size > 0) assertQualityPermission('quality.defects.record');
     const actor = currentQualityActor();
     await replaceChildDefects(QMS_COLLECTIONS.LINE_PULLS, id, pull.tenantId, defects, {
@@ -619,11 +587,8 @@ export const qualitySampleService = {
   async deletePull(id: string): Promise<void> {
     assertQualityPermission('quality.records.delete');
     await readQualityDoc(QMS_COLLECTIONS.LINE_PULLS, id);
-    const [defects, defectHistory] = await Promise.all([
-      getDocs(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defects')),
-      getDocs(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defect_history')),
-    ]);
-    if (defects.size > 0 || defectHistory.size > 0) {
+    const defects = await readChildDocs(QMS_COLLECTIONS.LINE_PULLS, id, 'defects');
+    if (defects.size > 0) {
       throw new Error('لا يمكن حذف سحبة تحتوي على سجلات عيوب؛ تم تعطيل الحذف للحفاظ على المشكلات المسجلة.');
     }
     await deleteDoc(qmsDoc(QMS_COLLECTIONS.LINE_PULLS, id));
@@ -661,17 +626,25 @@ export const qualitySampleService = {
 
   async withHourlyDefects(rows: QualityHourlySample[]): Promise<QualityHourlySample[]> {
     assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view']);
-    return Promise.all(rows.map(async (row) => ({
+    return mapLimited(rows, CHILD_READ_CONCURRENCY, async (row) => ({
       ...row,
-      defects: await loadSampleDefects(QMS_COLLECTIONS.HOURLY_SAMPLES, row.id),
-    })));
+      // Counts and defect rows are saved together, so a zero count has nothing to load.
+      defects: row.defectCount > 0 ? await loadSampleDefects(QMS_COLLECTIONS.HOURLY_SAMPLES, row.id) : [],
+    }));
+  },
+
+  /** Re-reads one pull's defects even if the row on screen still shows zero. Use it before viewing or editing. */
+  async loadPullDefects(id: string): Promise<QualityDefectLine[]> {
+    assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view', 'reports.view']);
+    return loadSampleDefects(QMS_COLLECTIONS.LINE_PULLS, id);
   },
 
   async withPullDefects(rows: QualityLinePull[]): Promise<QualityLinePull[]> {
     assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view', 'reports.view']);
-    return Promise.all(rows.map(async (row) => ({
+    return mapLimited(rows, CHILD_READ_CONCURRENCY, async (row) => ({
       ...row,
-      defects: await loadSampleDefects(QMS_COLLECTIONS.LINE_PULLS, row.id),
-    })));
+      // Counts and defect rows are saved together, so a zero count has nothing to load.
+      defects: row.defectCount > 0 ? await loadSampleDefects(QMS_COLLECTIONS.LINE_PULLS, row.id) : [],
+    }));
   },
 };

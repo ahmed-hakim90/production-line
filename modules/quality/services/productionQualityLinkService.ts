@@ -11,12 +11,15 @@ import {
 import { httpsCallable } from 'firebase/functions';
 import { db, functionsClient, isConfigured } from '@/services/firebase';
 import {
+  CHILD_READ_CONCURRENCY,
   activeTenantId,
   assertQualityPermission,
   auditQuality,
+  readChildDocs,
   requireQualityDb,
   stampTenant,
 } from './qualityGateway';
+import { mapLimited } from '../domain/mapLimited';
 import { totalLinePullSampleCount } from '../domain/samples';
 import type { QualityLinePull } from '../model';
 
@@ -184,11 +187,12 @@ export const productionQualityLinkService = {
       transferredDefects += Math.max(0, Number(pull.data.defectCount) || 0);
     }
 
+    const defectsBySource = new Map(await mapLimited(selected, CHILD_READ_CONCURRENCY, async (pull) =>
+      [pull.id, (await readChildDocs('quality_line_sample_pulls', pull.id, 'defects')).docs] as const));
     const copies: Array<{ sourceId: string; targetId: string }> = [];
     for (let offset = 0; offset < selected.length; offset += 300) {
       const batch = writeBatch(db);
       for (const pull of selected.slice(offset, offset + 300)) {
-        const sourceRef = doc(db, 'quality_line_sample_pulls', pull.id);
         const copyRef = doc(collection(db, 'quality_line_sample_pulls'));
         copies.push({ sourceId: pull.id, targetId: copyRef.id });
         batch.set(copyRef, stampTenant({
@@ -201,20 +205,25 @@ export const productionQualityLinkService = {
             ? { movedFromPullId: pull.id, movedAt: serverTimestamp() }
             : { copiedFromPullId: pull.id, copiedAt: serverTimestamp() }),
         }));
-        if (input.deleteSource) batch.delete(sourceRef);
       }
       await batch.commit();
     }
 
+    // The source goes last: its defects can only be deleted while it still exists, and a failure
+    // midway must leave a duplicate rather than a pull without its defects.
     for (const copy of copies) {
-      const defectsSnap = await getDocs(collection(db, 'quality_line_sample_pulls', copy.sourceId, 'defects'));
-      if (!defectsSnap.empty) {
+      const defects = defectsBySource.get(copy.sourceId) || [];
+      if (defects.length > 0) {
         const batch = writeBatch(db);
-        defectsSnap.docs.forEach((defect) => {
-          const targetRef = doc(db, 'quality_line_sample_pulls', copy.targetId, 'defects', defect.id);
-          batch.set(targetRef, { ...defect.data(), tenantId });
-          if (input.deleteSource) batch.delete(defect.ref);
+        defects.forEach((defect) => {
+          batch.set(doc(db, 'quality_line_sample_pulls', copy.targetId, 'defects', defect.id), { ...defect.data(), tenantId });
         });
+        await batch.commit();
+      }
+      if (input.deleteSource) {
+        const batch = writeBatch(db);
+        defects.forEach((defect) => batch.delete(defect.ref));
+        batch.delete(doc(db, 'quality_line_sample_pulls', copy.sourceId));
         await batch.commit();
       }
     }
