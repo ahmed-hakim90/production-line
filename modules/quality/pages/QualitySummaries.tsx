@@ -28,6 +28,8 @@ export const QualitySummaries: React.FC = () => {
   const [inspectorSort, setInspectorSort] = useState<InspectionGroupSort>('samples');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [detailsStatus, setDetailsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [reloadKey, setReloadKey] = useState(0);
   const [exportingPdf, setExportingPdf] = useState(false);
   const inspectorSummaryRef = useRef<HTMLDetailsElement>(null);
 
@@ -54,6 +56,7 @@ export const QualitySummaries: React.FC = () => {
     let cancelled = false;
     setLoading(true);
     setLoadError('');
+    setDetailsStatus('loading');
     setPallets([]);
     setPulls([]);
     setProduction([]);
@@ -68,15 +71,22 @@ export const QualitySummaries: React.FC = () => {
         ? qualityProductionQuery.quantitiesForDate(resolvedRange.from)
         : qualityProductionQuery.quantitiesForRange(resolvedRange.from, resolvedRange.to),
     ]).then(async ([nextPallets, nextPulls, nextProduction]) => {
-      const pullsWithDefects = nextPulls.filter((row) => row.defectCount > 0);
-      const detailedPulls = pullsWithDefects.length > 0
-        ? await qualitySampleService.withPullDefects(pullsWithDefects)
-        : [];
       if (cancelled) return;
-      const detailsById = new Map(detailedPulls.map((row) => [row.id, row.defects || []]));
+      // Totals come from the pulls themselves, so show them while the defect details load.
       setPallets(nextPallets);
-      setPulls(nextPulls.map((row) => ({ ...row, defects: detailsById.get(row.id) || [] })));
+      setPulls(nextPulls);
       setProduction(nextProduction);
+      setLoading(false);
+      try {
+        const detailedPulls = await qualitySampleService.withPullDefects(nextPulls);
+        if (cancelled) return;
+        setPulls(detailedPulls);
+        setDetailsStatus('ready');
+      } catch (error: unknown) {
+        if (cancelled) return;
+        setDetailsStatus('error');
+        toast.error(qualityUserMessage(error, 'تعذر تحميل تفاصيل العيوب.'));
+      }
     }).catch((error: unknown) => {
       if (cancelled) return;
       const message = qualityUserMessage(error, 'تعذر تحميل الملخص');
@@ -86,7 +96,7 @@ export const QualitySummaries: React.FC = () => {
       if (!cancelled) setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [resolvedRange]);
+  }, [resolvedRange, reloadKey]);
 
   useEffect(() => {
     setExpandedDefectGroups(new Set());
@@ -221,6 +231,10 @@ export const QualitySummaries: React.FC = () => {
     node.open = wasOpen;
   };
 
+  const missingDetailsLabel = detailsStatus === 'loading'
+    ? 'جاري تحميل تفاصيل العيوب…'
+    : detailsStatus === 'error' ? 'تعذر تحميل تفاصيل العيوب' : 'تفاصيل العيوب غير متاحة';
+
   const renderInspectionTable = (title: string, groupKey: string, rows: DailyInspectionGroup[]) => (
     <section className="qms-card qms-daily-inspection-panel">
       <h2 className="qms-subtitle">{title}</h2>
@@ -268,7 +282,7 @@ export const QualitySummaries: React.FC = () => {
                       ) : null}
                     </>
                   ) : row.defects > 0 ? (
-                    <small className="qms-muted">تفاصيل العيوب غير متاحة</small>
+                    <small className="qms-muted">{missingDetailsLabel}</small>
                   ) : <small className="qms-muted">لا توجد عيوب مسجلة</small>}
                 </td>
               </tr>
@@ -307,6 +321,12 @@ export const QualitySummaries: React.FC = () => {
       </div>
       {loadError ? <div className="qms-card qms-error" role="alert">{loadError}</div> : null}
       {loading ? <div className="qms-card qms-muted" role="status">جاري تحميل الملخصات…</div> : null}
+      {!loading && !loadError && detailsStatus === 'error' ? (
+        <div className="qms-card qms-error" role="alert">
+          الأعداد صحيحة، لكن تعذر تحميل تفاصيل العيوب.{' '}
+          <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setReloadKey((key) => key + 1)}>إعادة المحاولة</button>
+        </div>
+      ) : null}
       <div className="qms-summary-filters">
         <label>
           <span className="qms-label">الفترة</span>
@@ -382,7 +402,7 @@ export const QualitySummaries: React.FC = () => {
                   <td>{row.inspectedSamples}</td>
                   <td>{row.sampleShare == null ? '—' : `${row.sampleShare}%`}</td>
                   <td>{row.defects}</td>
-                  <td>{row.defectDetails.length === 0 ? 'لا توجد عيوب مسجلة' : row.defectDetails.map((defect) => `${defect.label} (${defect.count})`).join('، ')}</td>
+                  <td>{row.defectDetails.length === 0 ? (row.defects > 0 ? missingDetailsLabel : 'لا توجد عيوب مسجلة') : row.defectDetails.map((defect) => `${defect.label} (${defect.count})`).join('، ')}</td>
                 </tr>
               ))}
             </tbody>

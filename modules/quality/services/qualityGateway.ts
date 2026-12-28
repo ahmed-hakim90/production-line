@@ -3,12 +3,14 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   query,
   runTransaction,
   serverTimestamp,
   where,
   type CollectionReference,
   type DocumentReference,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import { auth, db, isConfigured } from '@/services/firebase';
 import { activityLogService } from '@/services/activityLogService';
@@ -66,6 +68,28 @@ export function qmsChildCollection(parent: string, parentId: string, child: stri
 
 export function qmsChildDoc(parent: string, parentId: string, child: string, childId: string): DocumentReference {
   return doc(db, parent, parentId, child, childId);
+}
+
+/** Enough to keep a month of records quick without flooding the Firestore connection. */
+export const CHILD_READ_CONCURRENCY = 20;
+const CHILD_READ_ATTEMPTS = 3;
+
+/**
+ * Reads a record's child documents from the server only. A plain getDocs answers with an empty
+ * cached result when the client thinks it is offline, which looks like "no defects recorded".
+ */
+export async function readChildDocs(parent: string, parentId: string, child: string): Promise<QuerySnapshot> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await getDocsFromServer(qmsChildCollection(parent, parentId, child));
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'unavailable') throw error;
+      if (attempt >= CHILD_READ_ATTEMPTS) {
+        throw new Error('تعذر تحميل تفاصيل العيوب بسبب ضعف الاتصال. حاول مرة أخرى.');
+      }
+      await new Promise((resolve) => { setTimeout(resolve, 500 * attempt); });
+    }
+  }
 }
 
 export function requireQualityDb(): void {

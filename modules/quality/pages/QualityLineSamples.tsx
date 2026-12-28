@@ -461,9 +461,10 @@ export const QualityLineSamples: React.FC = () => {
     setDefects([]);
     setInspectionOpen(true);
     try {
-      const [detailed] = await qualitySampleService.withPullDefects([row]);
-      setDefects(detailed.defects || []);
+      setDefects(await qualitySampleService.loadPullDefects(row.id));
     } catch (error) {
+      // An empty form here would look like a clean pull and could be saved over the recorded defects.
+      setInspectionOpen(false);
       toast.error(qualityUserMessage(error, 'تعذر تحميل عيوب السحبة.'));
     }
   };
@@ -472,7 +473,7 @@ export const QualityLineSamples: React.FC = () => {
     if (!can('quality.samples.inspect')) return;
     setSaving(true);
     try {
-      const [detailed] = await qualitySampleService.withPullDefects([row]);
+      const detailedDefects = await qualitySampleService.loadPullDefects(row.id);
       setEditDraft({
         id: row.id,
         originalStatus: row.status,
@@ -502,7 +503,7 @@ export const QualityLineSamples: React.FC = () => {
         sampleCount: totalLinePullSampleCount(row),
         additionalSampleCount: row.additionalSampleCount || 0,
         rejectLimit: row.rejectLimit ?? policies.lineSampleRejectLimit,
-        defects: detailed.defects || [],
+        defects: detailedDefects,
         decisionMode: row.decisionMode || 'auto',
       });
     } catch (error) {

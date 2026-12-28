@@ -17,12 +17,14 @@ import {
   type AqlDecisionMode,
 } from '../domain/aql';
 import { assertIsoDate, assertRequiredText } from '../domain/samples';
+import { mapLimited } from '../domain/mapLimited';
 import { assertSectorMatch, type QualitySector } from '../domain/sector';
 import { localDateIso, localTimeHm } from '../domain/time';
 import type { QualityDefectLine, QualityPallet } from '../model';
 import { qualitySettingsService } from './qualitySettingsService';
 import { qualityStaffService } from './qualityStaffService';
 import {
+  CHILD_READ_CONCURRENCY,
   QMS_COLLECTIONS,
   activeTenantId,
   assertAnyQualityPermission,
@@ -32,10 +34,10 @@ import {
   currentQualityActor,
   listByTenantDate,
   listByTenantDateRange,
-  qmsChildCollection,
   qmsChildDoc,
   qmsCollection,
   qmsDoc,
+  readChildDocs,
   readQualityDoc,
   requireQualityDb,
 } from './qualityGateway';
@@ -43,16 +45,14 @@ import {
 const palletIdFor = (tenantId: string, lineId: string, date: string, palletNumber: number): string =>
   [tenantId, lineId, date, String(palletNumber)].map((part) => part.replace(/[^A-Za-z0-9_-]/g, '_')).join('__');
 
-const defectsRef = (palletId: string) => qmsChildCollection(QMS_COLLECTIONS.PALLETS, palletId, 'defects');
-
 async function loadDefects(palletId: string): Promise<QualityDefectLine[]> {
-  const snap = await getDocs(defectsRef(palletId));
+  const snap = await readChildDocs(QMS_COLLECTIONS.PALLETS, palletId, 'defects');
   return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as QualityDefectLine);
 }
 
 async function replaceDefects(palletId: string, tenantId: string, defects: QualityDefectLine[]): Promise<void> {
   requireQualityDb();
-  const existing = await getDocs(defectsRef(palletId));
+  const existing = await readChildDocs(QMS_COLLECTIONS.PALLETS, palletId, 'defects');
   const batch = writeBatch(db);
   existing.docs.forEach((item) => batch.delete(item.ref));
   defects.forEach((defect) => {
@@ -319,7 +319,7 @@ export const qualityPalletService = {
     assertQualityPermission('quality.records.delete');
     const pallet = await readQualityDoc<QualityPallet>(QMS_COLLECTIONS.PALLETS, id);
     assertQualityTenant(pallet.tenantId);
-    const defects = await getDocs(defectsRef(id));
+    const defects = await readChildDocs(QMS_COLLECTIONS.PALLETS, id, 'defects');
     const batch = writeBatch(db);
     defects.docs.forEach((item) => batch.delete(item.ref));
     batch.delete(qmsDoc(QMS_COLLECTIONS.PALLETS, id));
@@ -329,7 +329,7 @@ export const qualityPalletService = {
 
   async withDefects(rows: QualityPallet[]): Promise<QualityPallet[]> {
     assertAnyQualityPermission(['quality.pallets.view', 'quality.reports.view']);
-    return Promise.all(rows.map(async (row) => ({ ...row, defects: await loadDefects(row.id) })));
+    return mapLimited(rows, CHILD_READ_CONCURRENCY, async (row) => ({ ...row, defects: await loadDefects(row.id) }));
   },
 };
 
