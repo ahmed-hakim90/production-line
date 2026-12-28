@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { useAppStore } from '@/store/useAppStore';
+import { SearchableSelect } from '@/components/UI';
 import { getTodayDateString } from '@/utils/calculations';
 import { usePermission } from '@/utils/permissions';
 import { usePrintEngine } from '@/utils/printManager';
@@ -30,10 +31,14 @@ const rowFor = (component: PlanComponent, quantity: number): QualityPlanReceivin
   code: component.code,
   requiredQuantity: quantity * component.quantity,
   unitQuantity: component.quantity,
-  defect: false,
+  defect: '',
   defectQuantity: 0,
   defectReason: '',
+  replacementMode: '',
+  replacementComponentId: '',
+  replacementComponentName: '',
   replacementQuantity: 0,
+  notes: '',
   remainingQuantity: 0,
   accepted: false,
   rejected: false,
@@ -41,7 +46,7 @@ const rowFor = (component: PlanComponent, quantity: number): QualityPlanReceivin
 
 /** Units still short because of unreplaced defects hold back every part of the plan. */
 const withRemaining = (rows: QualityPlanReceivingReportRow[]): QualityPlanReceivingReportRow[] => {
-  const unresolvedUnits = Math.max(0, ...rows.map((row) => row.defectQuantity - row.replacementQuantity));
+  const unresolvedUnits = Math.max(0, ...rows.map((row) => row.defectQuantity));
   return rows.map((row) => ({ ...row, remainingQuantity: unresolvedUnits * row.unitQuantity }));
 };
 
@@ -202,16 +207,16 @@ export const QualityPlanReceivingReport: React.FC = () => {
       ['الصنف - الموديل', `${reportData.productName}${reportData.productCode ? ` - ${reportData.productCode}` : ''}`],
       ['الخط', reportData.lineName],
       [],
-      ['م', 'اسم القطعة', 'كود القطعة', 'المطلوب', 'عيب', 'كمية العيب', 'سبب العيب', 'الاستبدال', 'المتبقي', 'قبول', 'رفض'],
+      ['م', 'اسم القطعة', 'كود القطعة', 'المطلوب', 'العيب', 'كمية العيب', 'مسبب العيب', 'ملاحظات', 'المتبقي', 'قبول', 'رفض'],
       ...rows.map((row, index) => [
         index + 1,
         row.name,
         row.code,
         row.requiredQuantity,
-        row.defect ? '☑' : '',
+        row.defect,
         row.defectQuantity,
         row.defectReason,
-        row.replacementQuantity,
+        row.notes,
         row.remainingQuantity,
         row.accepted ? '☑' : '',
         row.rejected ? '☑' : '',
@@ -295,10 +300,10 @@ export const QualityPlanReceivingReport: React.FC = () => {
               <th>اسم القطعة</th>
               <th>كود القطعة</th>
               <th>المطلوب</th>
-              <th>عيب</th>
+              <th>العيب</th>
               <th>كمية العيب</th>
-              <th>سبب العيب</th>
-              <th>الاستبدال</th>
+              <th>مسبب العيب</th>
+              <th>ملاحظات</th>
               <th>المتبقي</th>
               <th>قبول</th>
               <th>رفض</th>
@@ -308,10 +313,25 @@ export const QualityPlanReceivingReport: React.FC = () => {
           <tbody>
             {rows.map((row, index) => (
               <tr key={index}>
-                <td>{index + 1}</td>
-                <td>
-                  <select className="qms-input" value={row.componentId} onChange={(event) => {
-                    const component = selectedPlan?.components.find((item) => item.id === event.target.value);
+                <td data-label="م">{index + 1}</td>
+                <td data-label="اسم القطعة">
+                  <SearchableSelect
+                    className="qms-plan-piece-select"
+                    value={row.componentId}
+                    placeholder="اختر القطعة"
+                    searchPlaceholder="ابحث باسم القطعة أو الكود"
+                    options={[
+                      ...(row.componentId && !selectedPlan?.components.some((item) => item.id === row.componentId)
+                        ? [{ value: row.componentId, label: row.name }]
+                        : []),
+                      ...(selectedPlan?.components.map((component) => ({
+                        value: component.id,
+                        label: `${component.name}${component.code ? ` — ${component.code}` : ''}`,
+                        keywords: component.code,
+                      })) || []),
+                    ]}
+                    onChange={(componentId) => {
+                    const component = selectedPlan?.components.find((item) => item.id === componentId);
                     if (component) patchRow(index, {
                       componentId: component.id,
                       name: component.name,
@@ -319,28 +339,21 @@ export const QualityPlanReceivingReport: React.FC = () => {
                       unitQuantity: component.quantity,
                       requiredQuantity: quantity * component.quantity,
                     });
-                  }}>
-                    <option value="">اختر القطعة</option>
-                    {row.componentId && !selectedPlan?.components.some((item) => item.id === row.componentId)
-                      ? <option value={row.componentId}>{row.name}</option> : null}
-                    {selectedPlan?.components.map((component) => <option key={component.id} value={component.id}>{component.name}</option>)}
-                  </select>
+                    }}
+                  />
                 </td>
-                <td>{row.code || '—'}</td>
-                <td>{row.requiredQuantity || '—'}</td>
-                <td><input type="checkbox" checked={row.defect} onChange={(event) => patchRow(index, { defect: event.target.checked })} /></td>
-                <td><input className="qms-input" type="number" min={0} value={row.defectQuantity || ''} onChange={(event) => patchRow(index, { defectQuantity: Number(event.target.value) })} /></td>
-                <td>
-                  <select className="qms-input" value={row.defectReason} onChange={(event) => patchRow(index, { defectReason: event.target.value })}>
-                    <option value="">اختر سبب العيب</option>
-                    {masters.reasons.map((reason) => <option key={reason.id} value={reason.labelAr}>{reason.labelAr}</option>)}
-                  </select>
+                <td data-label="كود القطعة">{row.code || '—'}</td>
+                <td data-label="المطلوب">{row.requiredQuantity || '—'}</td>
+                <td data-label="العيب"><input className="qms-input" value={row.defect} placeholder="اكتب العيب" onChange={(event) => patchRow(index, { defect: event.target.value })} /></td>
+                <td data-label="كمية العيب"><input className="qms-input" type="number" min={0} value={row.defectQuantity || ''} onChange={(event) => patchRow(index, { defectQuantity: Number(event.target.value) })} /></td>
+                <td data-label="مسبب العيب">
+                  <input className="qms-input" value={row.defectReason} placeholder="من تسبب في العيب؟ / السبب" onChange={(event) => patchRow(index, { defectReason: event.target.value })} />
                 </td>
-                <td><input className="qms-input" type="number" min={0} value={row.replacementQuantity || ''} onChange={(event) => patchRow(index, { replacementQuantity: Number(event.target.value) })} /></td>
-                <td>{row.remainingQuantity || 0}</td>
-                <td><input type="checkbox" checked={row.accepted} onChange={(event) => patchRow(index, { accepted: event.target.checked, rejected: event.target.checked ? false : row.rejected })} /></td>
-                <td><input type="checkbox" checked={row.rejected} onChange={(event) => patchRow(index, { rejected: event.target.checked, accepted: event.target.checked ? false : row.accepted })} /></td>
-                <td><button type="button" className="qms-btn qms-btn-ghost" onClick={() => setRows((current) => withRemaining(current.filter((_, rowIndex) => rowIndex !== index)))}>حذف</button></td>
+                <td data-label="ملاحظات"><textarea className="qms-input" rows={2} value={row.notes} placeholder="اكتب الملاحظات" onChange={(event) => patchRow(index, { notes: event.target.value })} /></td>
+                <td data-label="المتبقي">{row.remainingQuantity || 0}</td>
+                <td data-label="قبول"><input type="checkbox" checked={row.accepted} onChange={(event) => patchRow(index, { accepted: event.target.checked, rejected: event.target.checked ? false : row.rejected })} /></td>
+                <td data-label="رفض"><input type="checkbox" checked={row.rejected} onChange={(event) => patchRow(index, { rejected: event.target.checked, accepted: event.target.checked ? false : row.accepted })} /></td>
+                <td data-label="إجراء"><button type="button" className="qms-btn qms-btn-ghost" onClick={() => setRows((current) => withRemaining(current.filter((_, rowIndex) => rowIndex !== index)))}>حذف</button></td>
               </tr>
             ))}
           </tbody>
@@ -358,13 +371,67 @@ export const QualityPlanReceivingReport: React.FC = () => {
             }}>إضافة صف</button>
           </div>
         ) : null}
+        {rows.some((row) => row.defect.trim() || row.defectQuantity > 0 || row.defectReason.trim()) ? (
+          <div className="qms-plan-defective-section">
+            <div>
+              <h2>الأجزاء التي بها عيوب</h2>
+              <p>راجع كل قطعة بها عيب وحدد قرار الاستبدال والملاحظات هنا.</p>
+            </div>
+            <div className="qms-plan-defective-list">
+              {rows.map((row, rowIndex) => (
+                (row.defect.trim() || row.defectQuantity > 0 || row.defectReason.trim()) ? (
+                  <article className="qms-plan-defective-card" key={`${row.componentId}-${rowIndex}`}>
+                    <div className="qms-plan-defective-title">
+                      <b>{row.name || 'قطعة غير محددة'}</b>
+                      <span>{row.code || 'بدون كود'} · عيوب: {row.defectQuantity || 0}</span>
+                    </div>
+                    <label>
+                      <span className="qms-label">قرار الاستبدال</span>
+                      <select
+                        className="qms-input"
+                        value={row.replacementMode}
+                        onChange={(event) => patchRow(rowIndex, { replacementMode: event.target.value as QualityPlanReceivingReportRow['replacementMode'] })}
+                      >
+                        <option value="">اختر القرار</option>
+                        <option value="none">بدون استبدال</option>
+                        <option value="normal">استبدال عادي بنفس القطعة</option>
+                        <option value="other">استبدال بقطعة أخرى</option>
+                      </select>
+                    </label>
+                    {(row.replacementMode === 'normal' || row.replacementMode === 'other') ? (
+                      <label>
+                        <span className="qms-label">كمية البديل</span>
+                        <input className="qms-input" type="number" min={1} value={row.replacementQuantity || ''} onChange={(event) => patchRow(rowIndex, { replacementQuantity: Number(event.target.value) })} />
+                      </label>
+                    ) : null}
+                    {row.replacementMode === 'other' ? (
+                      <label>
+                        <span className="qms-label">قطعة البديل</span>
+                        <input
+                          className="qms-input"
+                          value={row.replacementComponentName}
+                          placeholder="اكتب اسم أو كود قطعة البديل"
+                          onChange={(event) => patchRow(rowIndex, { replacementComponentName: event.target.value, replacementComponentId: '' })}
+                        />
+                      </label>
+                    ) : null}
+                    <label>
+                      <span className="qms-label">ملاحظات الاستبدال</span>
+                      <textarea className="qms-input" rows={2} value={row.notes} onChange={(event) => patchRow(rowIndex, { notes: event.target.value })} />
+                    </label>
+                  </article>
+                ) : null
+              ))}
+            </div>
+          </div>
+        ) : null}
       </section>
 
-      <section className="qms-card" aria-label="التقارير المحفوظة" style={{ display: 'grid', gap: 12 }}>
-        <div className="qms-row">
-          <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, flex: 1 }}>التقارير المحفوظة</h2>
-          <label><span className="qms-label">من تاريخ</span><input className="qms-input" type="date" value={from} max={to} onChange={(event) => { if (event.target.value) setFrom(event.target.value); }} /></label>
-          <label><span className="qms-label">إلى تاريخ</span><input className="qms-input" type="date" value={to} min={from} onChange={(event) => { if (event.target.value) setTo(event.target.value); }} /></label>
+      <section className="qms-card qms-plan-saved-section" aria-label="التقارير المحفوظة">
+        <div className="qms-plan-saved-heading">
+          <h2>التقارير المحفوظة</h2>
+          <label className="qms-plan-saved-filter"><span className="qms-label">من تاريخ</span><input className="qms-input" type="date" value={from} max={to} onChange={(event) => { if (event.target.value) setFrom(event.target.value); }} /></label>
+          <label className="qms-plan-saved-filter"><span className="qms-label">إلى تاريخ</span><input className="qms-input" type="date" value={to} min={from} onChange={(event) => { if (event.target.value) setTo(event.target.value); }} /></label>
         </div>
         {savedError ? (
           <div className="qms-row" role="alert">
@@ -375,28 +442,22 @@ export const QualityPlanReceivingReport: React.FC = () => {
         {savedLoading ? <p className="qms-muted">جارٍ تحميل التقارير…</p> : null}
         {!savedLoading && !savedError && !saved.length ? <p className="qms-muted">لا توجد تقارير محفوظة في هذه الفترة.</p> : null}
         {!savedLoading && saved.length ? (
-          <div className="qms-table-wrap">
-            <table className="qms-table">
-              <thead><tr><th>التاريخ</th><th>المنتج</th><th>الخط</th><th>الكمية</th><th>سجّله</th><th>آخر تعديل</th><th>إجراء</th></tr></thead>
-              <tbody>
-                {saved.map((report) => (
-                  <tr key={report.id}>
-                    <td style={{ whiteSpace: 'nowrap' }}>{report.date}</td>
-                    <td>{report.productName}{report.productCode ? ` (${report.productCode})` : ''}</td>
-                    <td>{report.lineName || '—'}</td>
-                    <td>{report.quantity}</td>
-                    <td>{report.createdByName}</td>
-                    <td>{report.updatedByName}</td>
-                    <td>
-                      <div className="qms-row">
-                        <button type="button" className="qms-btn qms-btn-ghost" onClick={() => openSaved(report)}><Pencil size={15} />{canManage ? 'فتح وتعديل' : 'فتح'}</button>
-                        <button type="button" className="qms-btn qms-btn-ghost" onClick={() => printReport(report)}><Printer size={15} />طباعة</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="qms-plan-saved-list">
+            {saved.map((report) => (
+              <article className="qms-plan-saved-card" key={report.id}>
+                <h3>{report.productName}{report.productCode ? ` (${report.productCode})` : ''}</h3>
+                <div className="qms-plan-saved-meta">
+                  <span>التاريخ<strong>{report.date}</strong></span>
+                  <span>الكمية<strong>{report.quantity}</strong></span>
+                  <span>الخط<strong>{report.lineName || '—'}</strong></span>
+                  <span>سجّله<strong>{report.createdByName}</strong></span>
+                </div>
+                <div className="qms-plan-saved-actions">
+                  <button type="button" className="qms-btn qms-btn-primary" onClick={() => openSaved(report)}><Pencil size={15} />{canManage ? 'فتح وتعديل' : 'فتح'}</button>
+                  <button type="button" className="qms-btn qms-btn-ghost" onClick={() => printReport(report)}><Printer size={15} />طباعة</button>
+                </div>
+              </article>
+            ))}
           </div>
         ) : null}
       </section>

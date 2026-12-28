@@ -19,12 +19,13 @@ export const QualityPlanReceivingPrint = forwardRef<HTMLDivElement, {
       footerTagline={doc.footerText}
       extraLines={doc.customLines}
       brandAccent={resolvePrintAccentHex(printSettings?.primaryColor)}
-      paperWidth="297mm"
-      minHeight="210mm"
+      paperWidth="210mm"
+      minHeight="297mm"
       headerVariant="letterhead"
       metaCards={[
         { label: 'المنتج', value: plan.productName },
         { label: 'الكود', value: plan.productCode || '—' },
+        { label: 'الخط', value: plan.lineName || '—' },
         { label: 'عدد الأجزاء', value: String(plan.components.length) },
       ]}
     >
@@ -32,10 +33,10 @@ export const QualityPlanReceivingPrint = forwardRef<HTMLDivElement, {
         <thead>
           <tr>
             {[
-              ['الجزء', '30%'],
-              ['كود الجزء', '20%'],
+              ['الجزء', '34%'],
+              ['كود الجزء', '22%'],
               ['العدد', '12%'],
-              ['الصورة', '38%'],
+              ['الصورة', '32%'],
             ].map(([label, width]) => (
               <th key={label} style={{ width, border: '1px solid #334155', background: '#f8fafc', padding: '8px 6px', textAlign: 'center' }}>{label}</th>
             ))}
@@ -47,9 +48,9 @@ export const QualityPlanReceivingPrint = forwardRef<HTMLDivElement, {
               <td style={{ border: '1px solid #334155', padding: '8px', fontWeight: 800 }}>{component.name}</td>
               <td style={{ border: '1px solid #334155', padding: '8px', direction: 'ltr', textAlign: 'center' }}>{component.code || '—'}</td>
               <td style={{ border: '1px solid #334155', padding: '8px', textAlign: 'center', fontWeight: 800 }}>{component.quantity}</td>
-              <td style={{ border: '1px solid #334155', padding: '5px', textAlign: 'center', height: 115 }}>
+              <td style={{ border: '1px solid #334155', padding: '3px', textAlign: 'center', height: 68 }}>
                 {component.imageRef?.imageUrl
-                  ? <img src={component.imageRef.imageUrl} alt={component.name} style={{ width: '100%', height: 105, objectFit: 'contain' }} />
+                  ? <img src={component.imageRef.imageUrl} alt={component.name} style={{ width: '100%', height: 62, objectFit: 'contain' }} />
                   : '—'}
               </td>
             </tr>

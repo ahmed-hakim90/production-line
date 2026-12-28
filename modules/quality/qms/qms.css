@@ -619,17 +619,16 @@
 @media print {
   @page {
     size: A4 landscape;
-    margin: 0;
+    margin: 6mm;
   }
-  body:has(.qms-hourly-evaluation-document) * {
-    visibility: hidden !important;
+  body:has(.qms-hourly-evaluation-document) .qms-page-header,
+  body:has(.qms-hourly-evaluation-document) .qms-band,
+  body:has(.qms-hourly-evaluation-document) .qms-page-actions,
+  body:has(.qms-hourly-evaluation-document) .qms-hourly-evaluation-settings {
+    display: none !important;
   }
   .no-print {
     display: none !important;
-  }
-  .qms-hourly-evaluation-document,
-  .qms-hourly-evaluation-document * {
-    visibility: visible !important;
   }
   .qms-hourly-evaluation-document {
     position: relative;
@@ -680,17 +679,21 @@
   }
   .qms-hourly-evaluation-pages {
     display: block;
+    margin: 0;
+    padding: 0;
   }
   .qms-hourly-evaluation-pages .qms-hourly-evaluation-document {
     position: relative;
     width: 277mm;
-    min-height: 194mm;
-    break-after: page;
-    page-break-after: always;
-  }
-  .qms-hourly-evaluation-pages .qms-hourly-evaluation-document:last-child {
+    min-height: 0;
     break-after: auto;
     page-break-after: auto;
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+  .qms-hourly-evaluation-pages .qms-hourly-evaluation-document + .qms-hourly-evaluation-document {
+    break-before: page;
+    page-break-before: always;
   }
 }
 .qms-hourly-line-summaries { display: grid; gap: 6px; margin-top: 8px; }
@@ -1824,12 +1827,12 @@
 }
 .qms-plan-component-row {
   display: grid;
-  grid-template-columns: 28px repeat(4, minmax(0, 1fr)) auto auto;
+  grid-template-columns: 28px minmax(140px, 1.35fr) minmax(100px, 0.8fr) 76px minmax(150px, 1fr) auto;
   align-items: end;
   gap: 8px;
   border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 10px;
+  border-radius: 8px;
+  padding: 8px;
 }
 .qms-plan-component-row > b {
   padding-bottom: 8px;
@@ -1837,18 +1840,85 @@
 }
 .qms-plan-component-image img {
   width: 100%;
-  height: 70px;
+  height: 54px;
   object-fit: contain;
+}
+.qms-add-plan-part {
+  justify-self: start;
+  min-height: 42px;
+  background: #c8102e !important;
+  border-color: #c8102e !important;
+  color: #fff !important;
+  font-weight: 800;
+}
+.qms-plan-card-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  text-align: start;
+  cursor: pointer;
+}
+.qms-plan-card-toggle b {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  padding: 5px 9px;
+  font-size: 0.72rem;
+}
+.qms-plan-card-details {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid #e2e8f0;
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.qms-plan-card-components {
+  display: grid;
+  gap: 6px;
+}
+.qms-plan-card-component {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 6px;
+}
+.qms-plan-card-component img {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+}
+.qms-plan-card-component > span {
+  color: #94a3b8;
+  font-size: 0.68rem;
+  text-align: center;
+}
+.qms-plan-card-component div {
+  display: grid;
+  gap: 2px;
+}
+.qms-plan-card-component small {
+  color: #64748b;
 }
 .qms-plan-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 10px;
 }
 .qms-plan-card {
   border: 1px solid #dbe3ef;
-  border-radius: 12px;
-  padding: 12px;
+  border-radius: 10px;
+  padding: 10px;
+  align-self: start;
 }
 .qms-plan-card h2 {
   margin: 0;
@@ -1869,18 +1939,92 @@
 .qms-plan-report-form {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 16px;
 }
 .qms-plan-report-table-wrap {
-  overflow-x: auto;
+  overflow: visible;
+  padding: 10px;
+  background: #f8fafc;
+}
+.qms-plan-report-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 6px 8px;
+  font-size: 0.8125rem;
 }
 .qms-plan-report-table th,
 .qms-plan-report-table td {
-  min-width: 120px;
+  min-width: 0;
+  padding: 7px 5px !important;
   vertical-align: middle;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #fff;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
 }
 .qms-plan-report-table th {
+  border-color: #cbd5e1;
+  background: #eef2f7 !important;
+  color: #475569;
+  font-size: 0.75rem;
   text-align: center;
+}
+.qms-plan-report-table td {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+.qms-plan-report-table tbody tr:hover td {
+  border-color: #94a3b8;
+  background: #fbfdff;
+}
+.qms-plan-report-table th:nth-child(1),
+.qms-plan-report-table td:nth-child(1) { width: 4%; }
+.qms-plan-report-table th:nth-child(2),
+.qms-plan-report-table td:nth-child(2) { width: 17%; }
+.qms-plan-report-table th:nth-child(3),
+.qms-plan-report-table td:nth-child(3) { width: 9%; }
+.qms-plan-report-table th:nth-child(4),
+.qms-plan-report-table td:nth-child(4) { width: 8%; }
+.qms-plan-report-table th:nth-child(5),
+.qms-plan-report-table td:nth-child(5) { width: 10%; }
+.qms-plan-report-table th:nth-child(6),
+.qms-plan-report-table td:nth-child(6) { width: 8%; }
+.qms-plan-report-table th:nth-child(7),
+.qms-plan-report-table td:nth-child(7) { width: 12%; }
+.qms-plan-report-table th:nth-child(8),
+.qms-plan-report-table td:nth-child(8) { width: 14%; }
+.qms-plan-report-table th:nth-child(9),
+.qms-plan-report-table td:nth-child(9) { width: 8%; }
+.qms-plan-report-table th:nth-child(10),
+.qms-plan-report-table td:nth-child(10) { width: 5%; }
+.qms-plan-report-table th:nth-child(11),
+.qms-plan-report-table td:nth-child(11) { width: 5%; }
+.qms-plan-report-table th:nth-child(12),
+.qms-plan-report-table td:nth-child(12) { width: 7%; }
+.qms-plan-report-table .qms-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 7px;
+  font-size: 0.8125rem;
+}
+.qms-plan-piece-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  justify-content: space-between;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  padding: 6px 8px;
+  font-size: 0.8125rem;
+  text-align: start;
+}
+.qms-plan-report-table textarea.qms-input {
+  height: 40px;
+  min-height: 40px;
+  resize: none;
 }
 .qms-plan-report-table td input[type='checkbox'] {
   width: 18px;
@@ -1888,10 +2032,162 @@
   margin: auto;
   display: block;
 }
+.qms-plan-saved-section {
+  display: grid;
+  gap: 14px;
+}
+.qms-plan-saved-heading {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: end;
+  gap: 14px;
+}
+.qms-plan-saved-heading h2 {
+  align-self: center;
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 850;
+}
+.qms-plan-saved-filter {
+  min-width: 180px;
+}
+.qms-plan-saved-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+.qms-plan-saved-card {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #dbe3ef;
+  border-top: 4px solid #c8102e;
+  border-radius: 12px;
+  background: #fff;
+  padding: 14px;
+  box-shadow: 0 5px 18px rgba(15, 23, 42, 0.06);
+}
+.qms-plan-saved-card h3 {
+  margin: 0;
+  color: #1e293b;
+  font-size: 1rem;
+}
+.qms-plan-saved-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.qms-plan-saved-meta span {
+  display: grid;
+  gap: 2px;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 7px 8px;
+  color: #64748b;
+  font-size: 0.68rem;
+}
+.qms-plan-saved-meta strong {
+  color: #334155;
+  font-size: 0.82rem;
+}
+.qms-plan-saved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 10px;
+}
+.qms-plan-defective-section {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  background: #fff7f7;
+  padding: 14px;
+}
+.qms-plan-defective-section h2 {
+  margin: 0;
+  color: #991b1b;
+  font-size: 1rem;
+}
+.qms-plan-defective-section p {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 0.75rem;
+}
+.qms-plan-defective-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.qms-plan-defective-card {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fff;
+  padding: 10px;
+}
+.qms-plan-defective-title {
+  display: grid;
+  gap: 3px;
+  border-bottom: 1px solid #fee2e2;
+  padding-bottom: 8px;
+}
+.qms-plan-defective-title span {
+  color: #64748b;
+  font-size: 0.72rem;
+}
+@media (max-width: 1100px) {
+  .qms-plan-report-table-wrap { overflow: visible; padding: 0; background: transparent; }
+  .qms-plan-report-table { display: block; border-spacing: 0; }
+  .qms-plan-report-table thead { display: none; }
+  .qms-plan-report-table tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .qms-plan-report-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 8px;
+    border: 1px solid #dbe3ef;
+    border-radius: 12px;
+    background: #fff;
+    padding: 10px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+  }
+  .qms-plan-report-table th,
+  .qms-plan-report-table td {
+    display: grid;
+    width: auto !important;
+    min-height: 52px;
+    align-content: center;
+    border: 1px solid #e2e8f0;
+    padding: 7px !important;
+    font-size: 0.8125rem;
+  }
+  .qms-plan-report-table tbody td::before {
+    content: attr(data-label);
+    margin-bottom: 4px;
+    color: #64748b;
+    font-size: 0.6875rem;
+    font-weight: 800;
+  }
+  .qms-plan-report-table tbody td:first-child,
+  .qms-plan-report-table tbody td:last-child { grid-column: auto; }
+  .qms-plan-report-table .qms-input { min-height: 38px; padding: 6px 7px; font-size: 0.8125rem; }
+  .qms-plan-report-table textarea.qms-input { height: 42px; min-height: 42px; }
+  .qms-plan-report-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 720px) {
   .qms-bypass-signature-row { grid-template-columns: 1fr; }
-  .qms-plan-component-row { grid-template-columns: 1fr; }
+  .qms-plan-component-row { grid-template-columns: 28px minmax(0, 1fr); }
   .qms-plan-report-form { grid-template-columns: 1fr; }
+  .qms-plan-report-table-wrap { overflow: visible; }
+  .qms-plan-report-table { display: block; }
+  .qms-plan-report-table tbody { grid-template-columns: 1fr; }
+  .qms-plan-report-table tbody tr { grid-template-columns: 1fr; }
+  .qms-plan-saved-heading { grid-template-columns: 1fr; }
+  .qms-plan-saved-filter { min-width: 0; }
+  .qms-plan-defective-list { grid-template-columns: 1fr; }
 }
 .qms-bypass-edit-grid label {
   min-width: 0;

@@ -27,6 +27,8 @@ export interface QualityPlanReceiving {
   productId: string;
   productName: string;
   productCode: string;
+  lineId?: string;
+  lineName?: string;
   components: Array<{
     id: string;
     name: string;
@@ -44,6 +46,8 @@ export interface QualityPlanReceivingSaveInput {
   productId: string;
   productName: string;
   productCode: string;
+  lineId?: string;
+  lineName?: string;
   components: QualityPlanReceivingComponentInput[];
 }
 
@@ -107,6 +111,7 @@ export const qualityPlanReceivingService = {
       productId: input.productId,
       productName: input.productName.trim(),
       productCode: input.productCode.trim(),
+      ...(input.lineId ? { lineId: input.lineId, lineName: input.lineName?.trim() || '' } : {}),
       components,
       createdByUid: existing?.createdByUid || actor.uid,
       createdByName: existing?.createdByName || actor.name,

@@ -2113,6 +2113,7 @@
             || pl_rolePermTrue(p, 'quality.secondSort.view')
             || pl_rolePermTrue(p, 'quality.incoming.view')
             || pl_rolePermTrue(p, 'quality.settings.view')
+            || pl_rolePermTrue(p, 'reports.view')
           )
         );
     }

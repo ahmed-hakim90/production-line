@@ -68,7 +68,7 @@ export const QualityLineSamples: React.FC = () => {
   const dailySummaryView = location.pathname.endsWith('/quality/hourly-evaluation');
   const permissions = useAppStore((state) => state.userPermissions);
   const printTemplate = useAppStore((state) => state.systemSettings.printTemplate);
-  const { printDocument } = usePrintEngine();
+  const { printDocument, printFromRef } = usePrintEngine();
   const canPrintSamples = qualityRecordPrintAllowed(permissions, 'quality.samples.view');
   const canCreatePull = can('quality.samples.inspect') || can('quality.settings.manage');
   const masters = useQualityMasters();
@@ -880,11 +880,16 @@ export const QualityLineSamples: React.FC = () => {
 
   if (dailySummaryView) {
     const selectedLineName = masters.lines.find((line) => line.id === lineFilter)?.name || 'جميع الخطوط';
+    const orderedLines = [...masters.lines].sort((left, right) =>
+      (left.sortOrder ?? 0) - (right.sortOrder ?? 0)
+      || left.name.localeCompare(right.name, 'ar', { numeric: true }));
+    const activeLineIds = new Set(visibleRows.map((row) => row.lineId).filter(Boolean));
+    const sectorLines = orderedLines
+      .filter((line) => matchesSector(sector, masters.sectorOf('line', line.id)))
+      .filter((line) => activeLineIds.has(line.id));
     const evaluationLines = lineFilter
-      ? masters.lines.filter((line) => line.id === lineFilter)
-      : masters.lines.filter((line) => hourlySummaries.some((summary) =>
-        summary.lineSummaries.some((lineSummary) => lineSummary.lineId === line.id),
-      ));
+      ? sectorLines.filter((line) => line.id === lineFilter)
+      : sectorLines;
     const printSlots = [...slots]
       .sort((left, right) => left.startTime.localeCompare(right.startTime))
       .slice(0, 8);
@@ -901,25 +906,15 @@ export const QualityLineSamples: React.FC = () => {
           .sort((left, right) => left.startTime.localeCompare(right.startTime)),
       );
     }
-    const lineDocuments = evaluationLines.length > 0
-      ? evaluationLines.map((line) => {
-        const lineRows = visibleRows.filter((row) => row.lineId === line.id);
-        const totalDefects = lineRows.reduce((sum, row) => sum + Number(row.defectCount || 0), 0);
-        const totalSamples = lineRows.reduce((sum, row) => sum + totalLinePullSampleCount(row), 0);
-        const totalAccepted = lineRows.filter((row) => row.status === 'completed' && !row.palletRejected).length;
-        const totalRejected = lineRows.filter((row) => row.status === 'completed' && row.palletRejected).length;
-        const pending = lineRows.filter((row) => row.status !== 'completed').length;
-        return { line, lineRows, totalDefects, totalSamples, totalAccepted, totalRejected, pending };
-      })
-      : [{
-        line: { id: '', name: 'جميع الخطوط' } as (typeof masters.lines)[number],
-        lineRows: visibleRows,
-        totalDefects: visibleRows.reduce((sum, row) => sum + Number(row.defectCount || 0), 0),
-        totalSamples: visibleRows.reduce((sum, row) => sum + totalLinePullSampleCount(row), 0),
-        totalAccepted: visibleRows.filter((row) => row.status === 'completed' && !row.palletRejected).length,
-        totalRejected: visibleRows.filter((row) => row.status === 'completed' && row.palletRejected).length,
-        pending: visibleRows.filter((row) => row.status !== 'completed').length,
-      }];
+    const lineDocuments = evaluationLines.map((line) => {
+      const lineRows = visibleRows.filter((row) => row.lineId === line.id);
+      const totalDefects = lineRows.reduce((sum, row) => sum + Number(row.defectCount || 0), 0);
+      const totalSamples = lineRows.reduce((sum, row) => sum + totalLinePullSampleCount(row), 0);
+      const totalAccepted = lineRows.filter((row) => row.status === 'completed' && !row.palletRejected).length;
+      const totalRejected = lineRows.filter((row) => row.status === 'completed' && row.palletRejected).length;
+      const pending = lineRows.filter((row) => row.status !== 'completed').length;
+      return { line, lineRows, totalDefects, totalSamples, totalAccepted, totalRejected, pending };
+    });
     return (
       <QmsPage
         title="ملخص الخطوط اليومي"
@@ -935,15 +930,38 @@ export const QualityLineSamples: React.FC = () => {
                 onChange={(event) => setLineFilter(event.target.value)}
               >
                 <option value="">جميع الخطوط</option>
-                {masters.lines.map((line) => (
+                {orderedLines
+                  .filter((line) => activeLineIds.has(line.id))
+                  .filter((line) => matchesSector(sector, masters.sectorOf('line', line.id)))
+                  .map((line) => (
                   <option key={line.id} value={line.id || ''}>{line.name}</option>
                 ))}
               </select>
             </label>
+            <div>
+              <span className="qms-label">القسم للطباعة</span>
+              <SectorSwitch
+                value={sector}
+                onChange={(value) => {
+                  setSector(value);
+                  setLineFilter('');
+                }}
+              />
+            </div>
             <button
               type="button"
               className="qms-btn qms-btn-ghost"
-              onClick={() => window.print()}
+              onClick={() => {
+                if (!hourlySummaryDocumentRef.current) {
+                  toast.error('تعذر تجهيز نماذج تقييم الجودة للطباعة.');
+                  return;
+                }
+                printFromRef(hourlySummaryDocumentRef, {
+                  documentTitle: `تقييم-جودة-${selectedLineName}-${date}`,
+                  pageStyle: '@page { size: A4 landscape; margin: 6mm; }',
+                  ignoreGlobalStyles: false,
+                });
+              }}
             >
               طباعة A4 بالعرض
             </button>

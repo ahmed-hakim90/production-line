@@ -68,7 +68,13 @@ export const qualityPlanReceivingReportService = {
     if (!input.rows.length) throw new Error('أضف قطعة واحدة على الأقل.');
     for (const row of input.rows) {
       assertCount(row.defectQuantity, 'كمية العيب', row);
-      assertCount(row.replacementQuantity, 'كمية الاستبدال', row);
+      if (row.replacementMode === 'normal' || row.replacementMode === 'other') {
+        assertCount(row.replacementQuantity, 'كمية البديل', row);
+        if (row.replacementQuantity < 1) throw new Error(`كمية بديل القطعة «${row.name}» يجب أن تكون أكبر من صفر.`);
+      }
+      if (row.replacementMode === 'other') {
+        if (!row.replacementComponentName.trim()) throw new Error(`اكتب اسم أو كود قطعة البديل للقطعة «${row.name}».`);
+      }
     }
 
     const payload = {

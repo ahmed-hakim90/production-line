@@ -36,6 +36,8 @@ export const QualityPlanReceiving: React.FC = () => {
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState('');
+  const [selectedLineId, setSelectedLineId] = useState('');
+  const [expandedPlanId, setExpandedPlanId] = useState('');
   const [components, setComponents] = useState<ComponentDraft[]>([emptyComponent()]);
   const [pdfPlan, setPdfPlan] = useState<QualityPlanReceivingRecord | null>(null);
   const pdfRef = useRef<HTMLDivElement>(null);
@@ -65,8 +67,10 @@ export const QualityPlanReceiving: React.FC = () => {
     setSelectedProductId(productId);
     const plan = plans.find((item) => item.productId === productId);
     if (plan) {
+      setSelectedLineId(plan.lineId || '');
       setComponents(plan.components.map((component) => ({ ...component })));
     } else {
+      setSelectedLineId('');
       setComponents([emptyComponent()]);
     }
   };
@@ -83,6 +87,8 @@ export const QualityPlanReceiving: React.FC = () => {
         productId: product.id,
         productName: product.name,
         productCode: product.code || '',
+        lineId: selectedLineId,
+        lineName: masters.lines.find((line) => line.id === selectedLineId)?.name,
         components,
       });
       setComponents(saved.components.map((component) => ({ ...component })));
@@ -125,6 +131,7 @@ export const QualityPlanReceiving: React.FC = () => {
     printDocument({
       documentTitle: `خطة-استلام-${plan.productCode || plan.productName}`,
       printSettings: printTemplate,
+      pageStyle: '@page { size: A4 portrait; margin: 8mm; }',
       render: (ref) => <QualityPlanReceivingPrint ref={ref} plan={plan} printSettings={printTemplate} />,
     });
   };
@@ -137,7 +144,7 @@ export const QualityPlanReceiving: React.FC = () => {
       if (!pdfRef.current) throw new Error('تعذر تجهيز تقرير خطة الاستلام.');
       await exportToPDF(pdfRef.current, `خطة-استلام-${plan.productCode || plan.productName}`, {
         paperSize: 'a4',
-        orientation: 'landscape',
+        orientation: 'portrait',
       });
       toast.success('تم تنزيل تقرير خطة الاستلام بصيغة PDF.');
     } catch (error) {
@@ -166,6 +173,15 @@ export const QualityPlanReceiving: React.FC = () => {
           options={masters.products.map((product) => ({ value: product.id, label: product.code ? `${product.name} (${product.code})` : product.name }))}
         />
         {selectedProductId ? (
+          <MasterSelect
+            label="الخط"
+            value={selectedLineId}
+            onChange={setSelectedLineId}
+            placeholder="اختر الخط"
+            options={masters.lines.map((line) => ({ value: line.id || '', label: line.name }))}
+          />
+        ) : null}
+        {selectedProductId ? (
           <div className="qms-plan-components">
             {components.map((component, index) => (
               <div className="qms-plan-component-row" key={component.id}>
@@ -183,7 +199,7 @@ export const QualityPlanReceiving: React.FC = () => {
                 <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setComponents((current) => current.filter((item) => item.id !== component.id))}>حذف الجزء</button>
               </div>
             ))}
-            <button type="button" className="qms-btn qms-btn-ghost" onClick={() => setComponents((current) => [...current, emptyComponent()])}><Plus size={16} />إضافة جزء</button>
+            <button type="button" className="qms-btn qms-btn-primary qms-add-plan-part" onClick={() => setComponents((current) => [...current, emptyComponent()])}><Plus size={16} />إضافة جزء</button>
           </div>
         ) : null}
       </section>
@@ -192,16 +208,33 @@ export const QualityPlanReceiving: React.FC = () => {
         {loading ? <p className="qms-muted">جارٍ تحميل الخطط…</p> : null}
         <div className="qms-plan-list">
           {plans.map((plan) => (
-            <article className="qms-plan-card" key={plan.id}>
-              <h2>{plan.productName}</h2>
-              <p>{plan.productCode || 'بدون كود'} · {plan.components.length} أجزاء</p>
-              <div className="qms-row">
-                <button type="button" className="qms-btn qms-btn-ghost" onClick={() => { selectProduct(plan.productId); }}><Plus size={15} />تعديل</button>
-                <button type="button" className="qms-btn qms-btn-ghost" onClick={() => printPlan(plan)}><Printer size={15} />طباعة</button>
-                <button type="button" className="qms-btn qms-btn-ghost" onClick={() => exportExcel(plan)}><FileSpreadsheet size={15} />Excel</button>
-                <button type="button" className="qms-btn qms-btn-primary" disabled={Boolean(pdfPlan)} onClick={() => void downloadPdf(plan)}><FileDown size={15} />PDF</button>
-                {canManage ? <button type="button" className="qms-btn qms-btn-ghost" onClick={() => void removePlan(plan)}><Trash2 size={15} />حذف</button> : null}
-              </div>
+            <article className={`qms-plan-card ${expandedPlanId === plan.id ? 'is-expanded' : ''}`} key={plan.id}>
+              <button type="button" className="qms-plan-card-toggle" aria-expanded={expandedPlanId === plan.id} onClick={() => setExpandedPlanId((current) => current === plan.id ? '' : plan.id)}>
+                <span>
+                  <h2>{plan.productName}</h2>
+                  <p>{plan.productCode || 'بدون كود'} · {plan.lineName || 'بدون خط'} · {plan.components.length} أجزاء</p>
+                </span>
+                <b>{expandedPlanId === plan.id ? 'إغلاق' : 'فتح'}</b>
+              </button>
+              {expandedPlanId === plan.id ? (
+                <div className="qms-plan-card-details">
+                  <div className="qms-plan-card-components">
+                    {plan.components.map((component) => (
+                      <div className="qms-plan-card-component" key={component.id}>
+                        {component.imageRef?.imageUrl ? <img src={component.imageRef.imageUrl} alt={component.name} /> : <span>لا توجد صورة</span>}
+                        <div><strong>{component.name}</strong><small>{component.code || 'بدون كود'} · العدد: {component.quantity}</small></div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="qms-row">
+                    <button type="button" className="qms-btn qms-btn-ghost" onClick={() => { selectProduct(plan.productId); }}><Plus size={15} />تعديل</button>
+                    <button type="button" className="qms-btn qms-btn-ghost" onClick={() => printPlan(plan)}><Printer size={15} />طباعة</button>
+                    <button type="button" className="qms-btn qms-btn-ghost" onClick={() => exportExcel(plan)}><FileSpreadsheet size={15} />Excel</button>
+                    <button type="button" className="qms-btn qms-btn-primary" disabled={Boolean(pdfPlan)} onClick={() => void downloadPdf(plan)}><FileDown size={15} />PDF</button>
+                    {canManage ? <button type="button" className="qms-btn qms-btn-ghost" onClick={() => void removePlan(plan)}><Trash2 size={15} />حذف</button> : null}
+                  </div>
+                </div>
+              ) : null}
             </article>
           ))}
           {!loading && plans.length === 0 ? <p className="qms-muted">لا توجد خطط استلام محفوظة.</p> : null}

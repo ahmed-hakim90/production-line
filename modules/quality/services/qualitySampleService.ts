@@ -27,8 +27,26 @@ import {
 } from './qualityGateway';
 
 async function loadSampleDefects(parentCollection: string, parentId: string): Promise<QualityDefectLine[]> {
-  const snap = await getDocs(qmsChildCollection(parentCollection, parentId, 'defects'));
-  return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as QualityDefectLine);
+  const [defectsSnap, historySnap] = await Promise.all([
+    getDocs(qmsChildCollection(parentCollection, parentId, 'defects')),
+    getDocs(qmsChildCollection(parentCollection, parentId, 'defect_history')),
+  ]);
+  const defects = new Map<string, QualityDefectLine>();
+  defectsSnap.docs.forEach((item) => {
+    const defect = { id: item.id, ...item.data() } as QualityDefectLine;
+    defects.set(defect.reasonId, defect);
+  });
+  historySnap.docs.forEach((item) => {
+    const defect = { id: item.id, ...item.data() } as QualityDefectLine;
+    const current = defects.get(defect.reasonId);
+    if (!current || Number(defect.count) > Number(current.count)) {
+      defects.set(defect.reasonId, {
+        ...defect,
+        count: Math.max(Number(defect.count) || 0, Number(current?.count) || 0),
+      });
+    }
+  });
+  return [...defects.values()];
 }
 
 async function resolveAdditionalInspectors(
@@ -65,7 +83,6 @@ async function replaceChildDefects(
 ) {
   const existing = await getDocs(qmsChildCollection(parentCollection, parentId, 'defects'));
   const batch = writeBatch(db);
-  existing.docs.forEach((item) => batch.delete(item.ref));
   const grouped = new Map<string, QualityDefectLine>();
   defects.forEach((defect) => {
     const previous = grouped.get(defect.reasonId);
@@ -77,7 +94,12 @@ async function replaceChildDefects(
       }
       : defect);
   });
-  grouped.forEach((defect) => {
+  const existingCounts = new Map(existing.docs.map((item) => {
+    const data = item.data() as QualityDefectLine;
+    return [data.reasonId, Number(data.count) || 0];
+  }));
+  grouped.forEach((defect, reasonId) => {
+    const preservedCount = Math.max(existingCounts.get(reasonId) || 0, Number(defect.count) || 0);
     const ref = qmsChildDoc(
       parentCollection,
       parentId,
@@ -89,10 +111,22 @@ async function replaceChildDefects(
       reasonId: defect.reasonId,
       reasonCode: defect.reasonCode,
       reasonLabel: defect.reasonLabel,
-      count: defect.count,
+      count: preservedCount,
       notes: defect.notes || '',
       inspectorEmployeeId: defect.inspectorEmployeeId || '',
       inspectorName: defect.inspectorName || '',
+    });
+    const historyId = `${Date.now()}_${reasonId.replace(/[^A-Za-z0-9_-]/g, '_')}_${Math.random().toString(36).slice(2)}`;
+    batch.set(qmsChildDoc(parentCollection, parentId, 'defect_history', historyId), {
+      tenantId,
+      reasonId: defect.reasonId,
+      reasonCode: defect.reasonCode,
+      reasonLabel: defect.reasonLabel,
+      count: Number(defect.count) || 0,
+      notes: defect.notes || '',
+      inspectorEmployeeId: defect.inspectorEmployeeId || '',
+      inspectorName: defect.inspectorName || '',
+      recordedAt: serverTimestamp(),
     });
   });
   if (parentPatch) batch.update(qmsDoc(parentCollection, parentId), parentPatch);
@@ -240,18 +274,18 @@ export const qualitySampleService = {
   },
 
   async listPulls(date: string): Promise<QualityLinePull[]> {
-    assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view']);
+    assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view', 'reports.view']);
     return listByTenantDate<QualityLinePull>(QMS_COLLECTIONS.LINE_PULLS, activeTenantId(), 'date', date);
   },
 
   async listPullsRange(from: string, to: string): Promise<QualityLinePull[]> {
-    assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view']);
+    assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view', 'reports.view']);
     if (to < from) throw new Error('نطاق التاريخ غير صالح.');
     return listByTenantDateRange<QualityLinePull>(QMS_COLLECTIONS.LINE_PULLS, activeTenantId(), 'date', from, to);
   },
 
   async listAllPulls(): Promise<QualityLinePull[]> {
-    assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view']);
+    assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view', 'reports.view']);
     return listByTenant<QualityLinePull>(QMS_COLLECTIONS.LINE_PULLS, activeTenantId());
   },
 
@@ -585,12 +619,15 @@ export const qualitySampleService = {
   async deletePull(id: string): Promise<void> {
     assertQualityPermission('quality.records.delete');
     await readQualityDoc(QMS_COLLECTIONS.LINE_PULLS, id);
-    const defects = await getDocs(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defects'));
-    const batch = writeBatch(db);
-    defects.docs.forEach((item) => batch.delete(item.ref));
-    batch.delete(qmsDoc(QMS_COLLECTIONS.LINE_PULLS, id));
-    await batch.commit();
-    await auditQuality('QUALITY_RECORD_SAMPLE', 'حذف سحبة عينات', { pullId: id });
+    const [defects, defectHistory] = await Promise.all([
+      getDocs(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defects')),
+      getDocs(qmsChildCollection(QMS_COLLECTIONS.LINE_PULLS, id, 'defect_history')),
+    ]);
+    if (defects.size > 0 || defectHistory.size > 0) {
+      throw new Error('لا يمكن حذف سحبة تحتوي على سجلات عيوب؛ تم تعطيل الحذف للحفاظ على المشكلات المسجلة.');
+    }
+    await deleteDoc(qmsDoc(QMS_COLLECTIONS.LINE_PULLS, id));
+    await auditQuality('QUALITY_RECORD_SAMPLE', 'حذف سحبة عينات بلا عيوب', { pullId: id });
   },
 
   async listPeriodStatuses(date: string): Promise<QualityPeriodStatus[]> {
@@ -631,7 +668,7 @@ export const qualitySampleService = {
   },
 
   async withPullDefects(rows: QualityLinePull[]): Promise<QualityLinePull[]> {
-    assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view']);
+    assertAnyQualityPermission(['quality.samples.view', 'quality.reports.view', 'reports.view']);
     return Promise.all(rows.map(async (row) => ({
       ...row,
       defects: await loadSampleDefects(QMS_COLLECTIONS.LINE_PULLS, row.id),

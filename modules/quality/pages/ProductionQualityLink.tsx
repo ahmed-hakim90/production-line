@@ -28,6 +28,7 @@ interface LineProductSummary {
   inspectedSamples: number;
   defects: number;
   defectDetails: Array<{ label: string; count: number }>;
+  defectsWithoutDetails: number;
   dailyProduction: Array<{ date: string; quantity: number }>;
   dailySamples: Array<{
     date: string;
@@ -236,6 +237,9 @@ export const ProductionQualityLink: React.FC = () => {
         const label = defect.reasonLabel || 'عيب غير محدد';
         defectDetails.set(label, (defectDetails.get(label) || 0) + (Number(defect.count) || 0));
       }));
+      const rowDefectCount = inspected.reduce((sum, row) => sum + (Number(row.defectCount) || 0), 0);
+      const detailedDefectCount = [...defectDetails.values()].reduce((sum, count) => sum + count, 0);
+      const defectsWithoutDetails = Math.max(0, rowDefectCount - detailedDefectCount);
       const dailyProduction = [...new Map(
         relatedProduction.map((row) => [row.date, {
           date: row.date,
@@ -254,12 +258,14 @@ export const ProductionQualityLink: React.FC = () => {
           const label = defect.reasonLabel || 'عيب غير محدد';
           dayDefects.set(label, (dayDefects.get(label) || 0) + (Number(defect.count) || 0));
         }));
+        const dayDefectCount = dayCompleted.reduce((sum, row) => sum + (Number(row.defectCount) || 0), 0);
+        const detailedDayDefectCount = [...dayDefects.values()].reduce((sum, count) => sum + count, 0);
         return {
           date: day,
           samples: dayCompleted.reduce((sum, row) => sum + totalLinePullSampleCount(row), 0),
           completedPulls: dayCompleted.length,
           pendingPulls: dayPulls.length - dayCompleted.length,
-          defects: dayCompleted.reduce((sum, row) => sum + (Number(row.defectCount) || 0), 0),
+          defects: dayDefectCount,
           defectDetails: [...dayDefects.entries()]
             .map(([label, count]) => ({ label, count }))
             .sort((left, right) => right.count - left.count),
@@ -274,7 +280,8 @@ export const ProductionQualityLink: React.FC = () => {
         pullCount: relatedPulls.length,
         completedPullCount: inspected.length,
         inspectedSamples: inspected.reduce((sum, row) => sum + totalLinePullSampleCount(row), 0),
-        defects: inspected.reduce((sum, row) => sum + (Number(row.defectCount) || 0), 0),
+        defects: rowDefectCount,
+        defectsWithoutDetails,
         defectDetails: [...defectDetails.entries()]
           .map(([label, count]) => ({ label, count }))
           .sort((left, right) => right.count - left.count),
@@ -730,6 +737,11 @@ export const ProductionQualityLink: React.FC = () => {
                         ))}
                       </div>
                     )}
+                  {row.defectsWithoutDetails > 0 ? (
+                    <small className="qms-link-no-problems">
+                      {formatNumber(row.defectsWithoutDetails)} عيبًا مسجلًا لا تتوفر تفاصيل أسبابه
+                    </small>
+                  ) : null}
                 </div>
               </article>
             ))}

@@ -1,14 +1,14 @@
 import { getDocs, query, where } from 'firebase/firestore';
 import { collection } from 'firebase/firestore';
 import { db } from '@/services/firebase';
-import { activeTenantId, assertQualityPermission, requireQualityDb } from './qualityGateway';
+import { activeTenantId, assertAnyQualityPermission, assertQualityPermission, requireQualityDb } from './qualityGateway';
 import type { QualityLinePull } from '../model';
 import { qualitySampleService } from './qualitySampleService';
 import { buildProductionQualityContext, type ProductionQuantityRow } from '../domain/productionQuantity';
 
 export const qualityProductionQuery = {
   async quantitiesAll(): Promise<ProductionQuantityRow[]> {
-    assertQualityPermission('quality.reports.view');
+    assertAnyQualityPermission(['quality.reports.view', 'reports.view']);
     requireQualityDb();
     const snap = await getDocs(query(
       collection(db, 'production_reports'),
@@ -28,7 +28,7 @@ export const qualityProductionQuery = {
   },
 
   async quantitiesForDate(date: string): Promise<ProductionQuantityRow[]> {
-    assertQualityPermission('quality.reports.view');
+    assertAnyQualityPermission(['quality.reports.view', 'reports.view']);
     requireQualityDb();
     const snap = await getDocs(query(
       collection(db, 'production_reports'),

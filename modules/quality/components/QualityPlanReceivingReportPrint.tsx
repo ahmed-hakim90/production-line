@@ -10,10 +10,14 @@ export interface QualityPlanReceivingReportRow {
   code: string;
   requiredQuantity: number;
   unitQuantity: number;
-  defect: boolean;
+  defect: string;
   defectQuantity: number;
   defectReason: string;
+  replacementMode: '' | 'none' | 'normal' | 'other';
+  replacementComponentId: string;
+  replacementComponentName: string;
   replacementQuantity: number;
+  notes: string;
   remainingQuantity: number;
   accepted: boolean;
   rejected: boolean;
@@ -42,7 +46,7 @@ export const QualityPlanReceivingReportPrint = forwardRef<HTMLDivElement, {
   const doc = resolvePrintDocumentConfig(printSettings, 'qualityReport');
   const visibleRows = [...data.rows];
   while (visibleRows.length < 6) {
-    visibleRows.push({ componentId: '', name: '', code: '', requiredQuantity: 0, unitQuantity: 0, defect: false, defectQuantity: 0, defectReason: '', replacementQuantity: 0, remainingQuantity: 0, accepted: false, rejected: false });
+    visibleRows.push({ componentId: '', name: '', code: '', requiredQuantity: 0, unitQuantity: 0, defect: '', defectQuantity: 0, defectReason: '', replacementMode: '', replacementComponentId: '', replacementComponentName: '', replacementQuantity: 0, notes: '', remainingQuantity: 0, accepted: false, rejected: false });
   }
 
   return (
@@ -84,10 +88,10 @@ export const QualityPlanReceivingReportPrint = forwardRef<HTMLDivElement, {
               ['اسم القطعة', '18%'],
               ['كود القطعة', '11%'],
               ['المطلوب', '8%'],
-              ['عيب', '5%'],
+              ['العيب', '13%'],
               ['كمية العيب', '8%'],
-              ['سبب العيب', '15%'],
-              ['الاستبدال', '8%'],
+              ['مسبب العيب', '15%'],
+              ['ملاحظات', '20%'],
               ['المتبقي', '8%'],
               ['قبول', '7%'],
               ['رفض', '8%'],
@@ -103,10 +107,10 @@ export const QualityPlanReceivingReportPrint = forwardRef<HTMLDivElement, {
               <td style={cell}>{row.name || '—'}</td>
               <td style={{ ...cell, direction: 'ltr' }}>{row.code || '—'}</td>
               <td style={cell}>{row.requiredQuantity || '—'}</td>
-              <td style={cell}>{row.defect ? '☑' : '☐'}</td>
+              <td style={cell}>{row.defect || ''}</td>
               <td style={cell}>{row.defectQuantity || ''}</td>
               <td style={cell}>{row.defectReason || ''}</td>
-              <td style={cell}>{row.replacementQuantity || ''}</td>
+              <td style={cell}>{row.notes || ''}</td>
               <td style={cell}>{row.remainingQuantity || ''}</td>
               <td style={{ ...cell, fontSize: 18 }}>{row.accepted ? '☑' : '☐'}</td>
               <td style={{ ...cell, fontSize: 18 }}>{row.rejected ? '☑' : '☐'}</td>
@@ -114,6 +118,33 @@ export const QualityPlanReceivingReportPrint = forwardRef<HTMLDivElement, {
           ))}
         </tbody>
       </table>
+      {data.rows.some((row) => row.defect.trim() || row.defectQuantity > 0 || row.defectReason.trim()) ? (
+        <section style={{ marginTop: 18 }}>
+          <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>الأجزاء التي بها عيوب وقرار الاستبدال</h3>
+          <table style={{ width: '100%', borderCollapse: 'collapse', direction: 'rtl', tableLayout: 'fixed', border: '1px solid #111827' }}>
+            <thead>
+              <tr>
+                {['القطعة', 'العيب', 'الكمية', 'قرار الاستبدال', 'قطعة البديل', 'كمية البديل', 'الملاحظات'].map((label) => (
+                  <th key={label} style={{ ...cell, background: '#f8fafc' }}>{label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.rows.filter((row) => row.defect.trim() || row.defectQuantity > 0 || row.defectReason.trim()).map((row) => (
+                <tr key={row.componentId}>
+                  <td style={cell}>{row.name}</td>
+                  <td style={cell}>{row.defect}</td>
+                  <td style={cell}>{row.defectQuantity}</td>
+                  <td style={cell}>{row.replacementMode === 'normal' ? 'استبدال عادي بنفس القطعة' : row.replacementMode === 'other' ? 'استبدال بقطعة أخرى' : row.replacementMode === 'none' ? 'بدون استبدال' : ''}</td>
+                  <td style={cell}>{row.replacementMode === 'other' ? row.replacementComponentName : row.replacementMode === 'normal' ? row.name : ''}</td>
+                  <td style={cell}>{row.replacementQuantity || ''}</td>
+                  <td style={cell}>{row.notes || ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ) : null}
     </FactoryPrintShell>
   );
 });
