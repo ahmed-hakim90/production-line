@@ -11,16 +11,18 @@ import {
   QualityPlanReceivingReportPrint,
   type QualityPlanReceivingReportRow,
 } from '../components/QualityPlanReceivingReportPrint';
-import { qualityPlanReceivingService } from '../services/qualityPlanReceivingService';
+import { qualityPlanReceivingService, type QualityPlanReceiving } from '../services/qualityPlanReceivingService';
 import { qualityUserMessage } from '../services/qualityGateway';
 import '../qms/qms.css';
 
-const blankRow = (): QualityPlanReceivingReportRow => ({
-  componentId: '',
-  name: '',
-  code: '',
-  requiredQuantity: 0,
-  unitQuantity: 0,
+type PlanComponent = QualityPlanReceiving['components'][number];
+
+const rowFor = (component: PlanComponent, quantity: number): QualityPlanReceivingReportRow => ({
+  componentId: component.id,
+  name: component.name,
+  code: component.code,
+  requiredQuantity: quantity * component.quantity,
+  unitQuantity: component.quantity,
   defect: false,
   defectQuantity: 0,
   defectReason: '',
@@ -30,11 +32,18 @@ const blankRow = (): QualityPlanReceivingReportRow => ({
   rejected: false,
 });
 
+/** Units still short because of unreplaced defects hold back every part of the plan. */
+const withRemaining = (rows: QualityPlanReceivingReportRow[]): QualityPlanReceivingReportRow[] => {
+  const unresolvedUnits = Math.max(0, ...rows.map((row) => row.defectQuantity - row.replacementQuantity));
+  return rows.map((row) => ({ ...row, remainingQuantity: unresolvedUnits * row.unitQuantity }));
+};
+
 export const QualityPlanReceivingReport: React.FC = () => {
   const masters = useQualityMasters();
   const printTemplate = useAppStore((state) => state.systemSettings.printTemplate);
   const { printDocument } = usePrintEngine();
-  const [plans, setPlans] = useState<Awaited<ReturnType<typeof qualityPlanReceivingService.list>>>([]);
+  const [plans, setPlans] = useState<QualityPlanReceiving[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [productId, setProductId] = useState('');
   const [date, setDate] = useState('');
   const [quantity, setQuantity] = useState(0);
@@ -45,7 +54,10 @@ export const QualityPlanReceivingReport: React.FC = () => {
 
   useEffect(() => {
     qualityPlanReceivingService.list()
-      .then(setPlans)
+      .then((items) => {
+        setPlans(items);
+        setLoaded(true);
+      })
       .catch((error) => toast.error(qualityUserMessage(error, 'تعذر تحميل خطط استلام المنتجات')));
   }, []);
 
@@ -54,6 +66,10 @@ export const QualityPlanReceivingReport: React.FC = () => {
   const selectedLine = masters.lines.find((item) => item.id === lineId);
 
   const selectProduct = (nextProductId: string) => {
+    if (!loaded) {
+      toast.error('انتظر تحميل الخطط المحفوظة أولًا.');
+      return;
+    }
     setProductId(nextProductId);
     const plan = plans.find((item) => item.productId === nextProductId);
     if (!plan) {
@@ -61,20 +77,7 @@ export const QualityPlanReceivingReport: React.FC = () => {
       toast.error('لا توجد تفاصيل مسجلة لهذا المنتج. سجّل تفاصيل المنتج أولًا.');
       return;
     }
-    setRows(plan.components.map((component) => ({
-      componentId: component.id,
-      name: component.name,
-      code: component.code,
-      requiredQuantity: quantity * component.quantity,
-      unitQuantity: component.quantity,
-      defect: false,
-      defectQuantity: 0,
-      defectReason: '',
-      replacementQuantity: 0,
-      remainingQuantity: 0,
-      accepted: false,
-      rejected: false,
-    })));
+    setRows(plan.components.map((component) => rowFor(component, quantity)));
   };
 
   useEffect(() => {
@@ -86,11 +89,9 @@ export const QualityPlanReceivingReport: React.FC = () => {
   }, [quantity, selectedPlan?.id]);
 
   const patchRow = (index: number, patch: Partial<QualityPlanReceivingReportRow>) => {
-    setRows((current) => {
-      const next = current.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row);
-      const unresolvedUnits = Math.max(0, ...next.map((row) => Math.max(0, row.defectQuantity - row.replacementQuantity)));
-      return next.map((row) => ({ ...row, remainingQuantity: unresolvedUnits * row.unitQuantity }));
-    });
+    setRows((current) => withRemaining(
+      current.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row),
+    ));
   };
 
   const reportData = {
@@ -111,25 +112,28 @@ export const QualityPlanReceivingReport: React.FC = () => {
   };
 
   const downloadExcel = () => {
-    const sheet = XLSX.utils.json_to_sheet([
-      { البيان: 'التاريخ', القيمة: date },
-      { البيان: 'الكمية', القيمة: quantity },
-      { البيان: 'الصنف - الموديل', القيمة: `${reportData.productName}${reportData.productCode ? ` - ${reportData.productCode}` : ''}` },
-      { البيان: 'الخط', القيمة: selectedLine?.name || '' },
-      {},
-      ...rows.map((row) => ({
-        'اسم القطعة': row.name,
-        'كود القطعة': row.code,
-        'المطلوب': row.requiredQuantity,
-        العيب: row.defect ? '☑' : '',
-        'كمية العيب': row.defectQuantity,
-        'سبب العيب': row.defectReason,
-        الاستبدال: row.replacementQuantity,
-        المتبقي: row.remainingQuantity,
-        قبول: row.accepted ? '☑' : '',
-        رفض: row.rejected ? '☑' : '',
-      })),
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['التاريخ', date],
+      ['الكمية', quantity],
+      ['الصنف - الموديل', `${reportData.productName}${reportData.productCode ? ` - ${reportData.productCode}` : ''}`],
+      ['الخط', reportData.lineName],
+      [],
+      ['م', 'اسم القطعة', 'كود القطعة', 'المطلوب', 'عيب', 'كمية العيب', 'سبب العيب', 'الاستبدال', 'المتبقي', 'قبول', 'رفض'],
+      ...rows.map((row, index) => [
+        index + 1,
+        row.name,
+        row.code,
+        row.requiredQuantity,
+        row.defect ? '☑' : '',
+        row.defectQuantity,
+        row.defectReason,
+        row.replacementQuantity,
+        row.remainingQuantity,
+        row.accepted ? '☑' : '',
+        row.rejected ? '☑' : '',
+      ]),
     ]);
+    sheet['!cols'] = [16, 28, 18, 10, 6, 12, 24, 12, 10, 8, 8].map((wch) => ({ wch }));
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, sheet, 'تقرير استلام الخطة');
     saveAs(new Blob([XLSX.write(book, { bookType: 'xlsx', type: 'array' })]), `تقرير-استلام-خطة-${reportData.productCode || reportData.productName || 'منتج'}.xlsx`);
@@ -231,7 +235,7 @@ export const QualityPlanReceivingReport: React.FC = () => {
                 <td>{row.remainingQuantity || 0}</td>
                 <td><input type="checkbox" checked={row.accepted} onChange={(event) => patchRow(index, { accepted: event.target.checked, rejected: event.target.checked ? false : row.rejected })} /></td>
                 <td><input type="checkbox" checked={row.rejected} onChange={(event) => patchRow(index, { rejected: event.target.checked, accepted: event.target.checked ? false : row.accepted })} /></td>
-                <td><button type="button" className="qms-btn qms-btn-ghost" onClick={() => setRows((current) => current.filter((_, rowIndex) => rowIndex !== index))}>حذف</button></td>
+                <td><button type="button" className="qms-btn qms-btn-ghost" onClick={() => setRows((current) => withRemaining(current.filter((_, rowIndex) => rowIndex !== index)))}>حذف</button></td>
               </tr>
             ))}
           </tbody>
@@ -245,20 +249,7 @@ export const QualityPlanReceivingReport: React.FC = () => {
             <button type="button" className="qms-btn qms-btn-ghost" onClick={() => {
               const select = document.getElementById('plan-add-component') as HTMLSelectElement | null;
               const component = selectedPlan.components.find((item) => item.id === select?.value);
-              if (component) setRows((current) => [...current, {
-                componentId: component.id,
-                name: component.name,
-                code: component.code,
-                requiredQuantity: quantity * component.quantity,
-                unitQuantity: component.quantity,
-                defect: false,
-                defectQuantity: 0,
-                defectReason: '',
-                replacementQuantity: 0,
-                remainingQuantity: 0,
-                accepted: false,
-                rejected: false,
-              }]);
+              if (component) setRows((current) => withRemaining([...current, rowFor(component, quantity)]));
             }}>إضافة صف</button>
           </div>
         ) : null}

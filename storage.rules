@@ -105,6 +105,26 @@ service firebase.storage {
         );
     }
 
+    // Plan-receiving part photos live under plan_receiving_{planId}_{partId}.
+    // Whoever may save the plan (qualityPlanReceivingService.save) may upload and read back its photos.
+    function canManagePlanReceivingPhoto(documentId) {
+      let roleId = userDoc().data.roleId;
+      let rolePath = /databases/(default)/documents/roles/$(roleId);
+      let role = firestore.get(rolePath).data;
+      return documentId.matches('plan_receiving_.+')
+        && roleId is string
+        && firestore.exists(rolePath)
+        && role.tenantId == currentTenantId()
+        && (
+          permissionIsTrue(role.permissions, 'quality.incoming.manage')
+          || (
+            !('quality.incoming.manage' in role.permissions)
+            && permissionIsTrue(role.permissions, 'quality.inspect')
+          )
+          || permissionIsTrue(role.permissions, 'quality.settings.manage')
+        );
+    }
+
     // --- Maghrabi Lista helpers ---
     function isAdmin() {
       return request.auth != null &&
@@ -128,14 +148,18 @@ service firebase.storage {
         && tenantId == currentTenantId()
         && (
           (module in allowedModules() && module != 'quality')
-          || (module == 'quality' && canReadQualityPhoto())
+          || (module == 'quality' && (canReadQualityPhoto() || canManagePlanReceivingPhoto(documentId)))
         );
       allow write: if isActiveTenantUser()
         && tenantId == currentTenantId()
         && request.resource.size < 15 * 1024 * 1024
         && (
           (module in allowedModules() && module != 'quality')
-          || (module == 'quality' && (canWriteQualityPhoto() || canWriteAcceptanceBypassPhoto(documentId)))
+          || (module == 'quality' && (
+            canWriteQualityPhoto()
+            || canWriteAcceptanceBypassPhoto(documentId)
+            || canManagePlanReceivingPhoto(documentId)
+          ))
         );
     }
 
