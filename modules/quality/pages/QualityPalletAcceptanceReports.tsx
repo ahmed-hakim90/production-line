@@ -31,11 +31,28 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
   const [decision, setDecision] = useState<'مقبول' | 'مرفوض'>('مقبول');
   const [signatureDataUrl, setSignatureDataUrl] = useState('');
   const [savedSignatureDataUrl, setSavedSignatureDataUrl] = useState('');
-  const [savedId, setSavedId] = useState('');
+  /** The saved report being corrected; null while filling a new one. */
+  const [openReport, setOpenReport] = useState<PalletAcceptanceReportRow | null>(null);
   const [savedRows, setSavedRows] = useState<PalletAcceptanceReportRow[]>([]);
   const [saving, setSaving] = useState(false);
   const [now, setNow] = useState(new Date());
+
+  /** Puts a signature (or none) on the pad and on the report being filled. */
+  const showSignature = (dataUrl: string) => {
+    setSignatureDataUrl(dataUrl);
+    window.requestAnimationFrame(() => {
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      if (!canvas || !ctx) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!dataUrl) return;
+      const image = new Image();
+      image.onload = () => ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      image.src = dataUrl;
+    });
+  };
   const canSave = can('quality.reports.export') || can('quality.print') || can('quality.approve');
+  const canDelete = can('quality.records.delete') || can('quality.settings.manage');
   const canPrint = can('quality.reports.export') || can('quality.print') || can('quality.approve');
 
   useEffect(() => {
@@ -53,15 +70,7 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     const saved = window.localStorage.getItem('quality:pallet-acceptance-signature');
     if (!saved) return;
     setSavedSignatureDataUrl(saved);
-    setSignatureDataUrl(saved);
-    window.requestAnimationFrame(() => {
-      const canvas = canvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      if (!canvas || !ctx) return;
-      const image = new Image();
-      image.onload = () => ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      image.src = saved;
-    });
+    showSignature(saved);
   }, []);
 
   const loadSavedRows = async () => {
@@ -78,11 +87,16 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     () => sortPalletAcceptanceTags(tags.filter((tag) => sector === 'all' || tag.sector === sector), masters.lines),
     [tags, sector, masters.lines],
   );
-  const selectedTag = tags.find((tag) => tag.id === tagId);
+  // A saved report stays editable after its production tag is stopped or removed.
+  const selectedTag = tags.find((tag) => tag.id === tagId)
+    ?? (openReport && openReport.productionTagId === tagId
+      ? { id: tagId, lineId: openReport.lineId, lineName: openReport.lineName, productName: openReport.productName, sector: openReport.sector }
+      : undefined);
   const selectedProduct = masters.products.find((product) => product.id === productId);
   const lineName = selectedTag?.lineName || '';
   const productName = selectedProduct?.name || selectedTag?.productName || '';
-  const productCode = selectedProduct?.code || '';
+  const productCode = selectedProduct?.code
+    || (openReport && openReport.productId === productId ? openReport.productCode : '');
   const visibleDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const visibleTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
   const lineSummary = useMemo(() => {
@@ -184,8 +198,8 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     if (!Number.isInteger(palletNumber) || palletNumber < 1) throw new Error('رقم البلته غير صالح.');
     if (!Number.isFinite(quantity) || quantity < 0) throw new Error('كمية البلته غير صالحة.');
     return {
-      reportDate: localDateIso(),
-      reportTime: localTimeHm(),
+      reportDate: openReport?.reportDate || localDateIso(),
+      reportTime: openReport?.reportTime || localTimeHm(),
       productionTagId: selectedTag.id,
       lineId: selectedTag.lineId || '',
       lineName,
@@ -199,14 +213,24 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
       signatureDataUrl,
     };
   };
+  // Every pallet is its own report, so the form must let go of the last one after saving it.
+  const startNew = () => {
+    setOpenReport(null);
+    setTagId('');
+    setProductId('');
+    setPalletNumber(1);
+    setQuantity(0);
+    setDecision('مقبول');
+    showSignature(savedSignatureDataUrl);
+  };
   const save = async () => {
     if (!canSave || saving) return;
     setSaving(true);
     try {
-      const id = await qualityPalletAcceptanceReportService.save({ id: savedId || undefined, ...buildData() });
-      setSavedId(id);
+      await qualityPalletAcceptanceReportService.save({ id: openReport?.id, ...buildData() });
+      toast.success(openReport ? 'تم حفظ تعديل التقرير' : 'تم حفظ تقرير قبول ورفض البلته');
+      startNew();
       await loadSavedRows();
-      toast.success('تم حفظ تقرير قبول ورفض البلته');
     } catch (error) {
       toast.error(qualityUserMessage(error, 'تعذر حفظ التقرير'));
     } finally {
@@ -214,30 +238,22 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     }
   };
   const editSavedRow = (row: PalletAcceptanceReportRow) => {
-    setSavedId(row.id);
+    setOpenReport(row);
     setTagId(row.productionTagId);
     setProductId(row.productId);
     setPalletNumber(row.palletNumber);
     setQuantity(row.quantity);
     setDecision(row.decision);
-    setSignatureDataUrl(row.signatureDataUrl);
+    showSignature(row.signatureDataUrl);
     window.requestAnimationFrame(() => {
       document.getElementById('pallet-report-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      const canvas = canvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      if (!canvas || !ctx) return;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (!row.signatureDataUrl) return;
-      const image = new Image();
-      image.onload = () => ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      image.src = row.signatureDataUrl;
     });
   };
   const removeSavedRow = async (row: PalletAcceptanceReportRow) => {
     if (!window.confirm(`حذف تقرير البلته ${row.palletNumber}؟ لا يمكن التراجع.`)) return;
     try {
       await qualityPalletAcceptanceReportService.remove(row.id);
-      if (savedId === row.id) setSavedId('');
+      if (openReport?.id === row.id) startNew();
       await loadSavedRows();
       toast.success('تم حذف التقرير');
     } catch (error) {
@@ -249,15 +265,15 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     setSaving(true);
     try {
       const data = buildData();
-      const id = await qualityPalletAcceptanceReportService.save({ id: savedId || undefined, ...data });
-      setSavedId(id);
-      await loadSavedRows();
+      await qualityPalletAcceptanceReportService.save({ id: openReport?.id, ...data });
       printDocument({
         documentTitle: `قبول-رفض-بلته-${data.palletNumber}`,
         printSettings: printTemplate,
         render: (ref) => <PalletAcceptanceReportPrint ref={ref} data={data} />,
       });
       toast.success('تم حفظ التقرير قبل الطباعة');
+      startNew();
+      await loadSavedRows();
     } catch (error) {
       toast.error(qualityUserMessage(error, 'تعذر حفظ التقرير قبل الطباعة'));
     } finally {
@@ -267,6 +283,12 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
 
   return (
     <QmsPage title="تقارير قبول ورفض البلتات" subtitle="اختر وسم الإنتاج، عدّل المنتج إذا لزم، وحدد قرار البلته. الطباعة تحفظ التقرير تلقائيًا." actions={<SectorSwitch value={sector} onChange={(value) => setSector(value)} />}>
+      {openReport ? (
+        <section className="qms-card qms-row" role="status" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+          <b>تعديل تقرير محفوظ: البلته {openReport.palletNumber} على {openReport.lineName} بتاريخ {openReport.reportDate}</b>
+          <button type="button" className="qms-btn qms-btn-ghost" onClick={startNew}>تقرير جديد</button>
+        </section>
+      ) : null}
       <div className={`qms-card qms-pallet-tag-container qms-pallet-tag-container--${decision === 'مقبول' ? 'accepted' : 'rejected'}`} id="pallet-report-form">
         <div className="qms-row" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div style={{ minWidth: 0, flex: '1 1 100%', width: '100%' }}>
@@ -304,8 +326,8 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
           </div>
         </div>
         <div className="qms-pallet-selected-summary" style={{ marginTop: 14 }}>
-          <div><span>التاريخ اليوم</span><strong className="qms-pallet-english-value">{visibleDate}</strong></div>
-          <div><span>الوقت الحالي</span><strong className="qms-pallet-english-value">{visibleTime}</strong></div>
+          <div><span>{openReport ? 'تاريخ التقرير' : 'التاريخ اليوم'}</span><strong className="qms-pallet-english-value">{openReport?.reportDate || visibleDate}</strong></div>
+          <div><span>{openReport ? 'وقت التقرير' : 'الوقت الحالي'}</span><strong className="qms-pallet-english-value">{openReport?.reportTime || visibleTime}</strong></div>
           <div><span>الخط</span><strong>{lineName || '—'}</strong></div>
           <div><span>المنتج</span><strong>{productName || '—'}</strong></div>
           <div><span>القسم</span><strong>{selectedTag?.sector === 'seria' ? 'السريا' : selectedTag ? 'الأجهزة المنزلية' : '—'}</strong></div>
@@ -324,7 +346,7 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
         </div>
       </div>
       <div className="qms-row" style={{ marginTop: 12 }}>
-        <button type="button" className="qms-btn qms-btn-primary" disabled={!canSave || saving} onClick={() => void save()}>حفظ التقرير</button>
+        <button type="button" className="qms-btn qms-btn-primary" disabled={!canSave || saving} onClick={() => void save()}>{openReport ? 'حفظ التعديل' : 'حفظ التقرير'}</button>
         <button type="button" className="qms-btn" disabled={!canPrint || saving} onClick={() => void print()}>حفظ وطباعة</button>
       </div>
       {savedRows.length > 0 ? (
@@ -336,7 +358,7 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
               <tbody>{savedRows.map((row) => (
                 <tr key={row.id}>
                   <td className="qms-pallet-english-value">{row.reportDate}</td><td className="qms-pallet-english-value">{row.reportTime}</td><td>{row.lineName}</td><td>{row.productName}</td><td className="qms-pallet-english-value">{row.palletNumber}</td><td className="qms-pallet-english-value">{row.quantity}</td><td>{row.decision}</td>
-                  <td><div className="qms-row"><button type="button" className="qms-btn qms-btn-ghost" onClick={() => editSavedRow(row)}>تعديل</button><button type="button" className="qms-btn qms-btn-danger" onClick={() => void removeSavedRow(row)}>حذف</button></div></td>
+                  <td><div className="qms-row">{canSave ? <button type="button" className="qms-btn qms-btn-ghost" onClick={() => editSavedRow(row)}>تعديل</button> : null}{canDelete ? <button type="button" className="qms-btn qms-btn-danger" onClick={() => void removeSavedRow(row)}>حذف</button> : null}</div></td>
                 </tr>
               ))}</tbody>
             </table>
