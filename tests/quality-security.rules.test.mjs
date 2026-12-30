@@ -1028,7 +1028,8 @@ await testEnv.withSecurityRulesDisabled(async (context) => {
   await seed('paOther', 'tenantB', palletUsers.paExport);
 });
 const palletReports = (uid) => testEnv.authenticatedContext(uid).firestore().collection('quality_pallet_acceptance_reports');
-const palletList = (uid, tenantId) => palletReports(uid).where('tenantId', '==', tenantId).get();
+const palletList = (uid, tenantId) => palletReports(uid).where('tenantId', '==', tenantId)
+  .where('reportDate', '>=', '2026-12-01').where('reportDate', '<=', '2026-12-31').get();
 for (const uid of ['paExport', 'paPrint', 'paApprove']) {
   await assertSucceeds(palletReports(uid).doc(uid).set(palletReport(uid)));
   await assertSucceeds(palletReports(uid).doc(uid).update({ quantity: 12, updatedByUid: uid }));
