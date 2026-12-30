@@ -649,6 +649,7 @@ export const MENU_CONFIG: MenuGroup[] = [
       { key: 'quality-summaries', label: 'ملخصات الجودة', icon: 'monitoring', path: '/quality/summaries', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
       { key: 'quality-daily-line-summary', label: 'ملخص الخطوط اليومي', icon: 'bar_chart', path: '/quality/hourly-evaluation', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
       { key: 'quality-reports', label: 'تقارير الجودة', icon: 'print', path: '/quality/reports', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
+      { key: 'quality-pallet-acceptance-reports', label: 'تقارير قبول ورفض البلتات', icon: 'assignment_turned_in', path: '/quality/pallet-acceptance-reports', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
       { key: 'quality-production-link', label: 'ربط الإنتاج والجودة', icon: 'compare_arrows', path: '/quality/production-link', permission: 'quality.reports.view', sectionLabel: 'جودة الخطوط' },
       { key: 'quality-settings', label: 'إعدادات الجودة', icon: 'tune', path: '/quality/settings', permission: 'quality.settings.view', sectionLabel: 'جودة الخطوط' },
       { key: 'quality-second-sort', label: 'الفرز الثاني', icon: 'fact_check', path: '/quality/second-sort', permission: 'quality.secondSort.view', sectionLabel: 'جودة الهالك' },

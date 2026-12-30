@@ -38,6 +38,7 @@ export const QMS_COLLECTIONS = {
   SECOND_SORT_REASONS: 'quality_second_sort_reasons',
   SECOND_SORT_RETURNS: 'quality_second_sort_returns',
   ACCEPTANCE_BYPASS_REPORTS: 'quality_acceptance_bypass_reports',
+  PALLET_ACCEPTANCE_REPORTS: 'quality_pallet_acceptance_reports',
   CARTON_RECEIPTS: 'quality_carton_receipts',
   CARTON_SUPPLIERS: 'quality_carton_suppliers',
   INJECTION_RECORDS: 'quality_injection_records',

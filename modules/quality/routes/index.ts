@@ -8,6 +8,7 @@ const QualityScrap = lazyNamed(() => import('../pages/QualityScrap'), 'QualitySc
 const QualitySecondSort = lazyNamed(() => import('../pages/QualitySecondSort'), 'QualitySecondSort');
 const QualitySecondSortReturn = lazyNamed(() => import('../pages/QualitySecondSortReturn'), 'QualitySecondSortReturn');
 const QualityReports = lazyNamed(() => import('../pages/QualityReports'), 'QualityReports');
+const QualityPalletAcceptanceReports = lazyNamed(() => import('../pages/QualityPalletAcceptanceReports'), 'QualityPalletAcceptanceReports');
 const QualityDashboard = lazyNamed(() => import('../pages/QualityDashboard'), 'QualityDashboard');
 const QualityCartons = lazyNamed(() => import('../pages/QualityCartons'), 'QualityCartons');
 const QualityPlastic = lazyNamed(() => import('../pages/QualityPlastic'), 'QualityPlastic');
@@ -29,6 +30,7 @@ export const QUALITY_ROUTES: AppRouteDef[] = [
   { path: '/quality/second-sort', permission: 'quality.secondSort.view', component: QualitySecondSort },
   { path: '/quality/second-sort-returns', permission: 'quality.secondSort.view', component: QualitySecondSortReturn },
   { path: '/quality/reports', permission: 'quality.reports.view', component: QualityReports },
+  { path: '/quality/pallet-acceptance-reports', permission: 'quality.reports.view', component: QualityPalletAcceptanceReports },
   { path: '/quality/production-link', permission: 'quality.reports.view', component: ProductionQualityLink },
   { path: '/quality/incoming/cartons', permission: 'quality.incoming.view', component: QualityCartons },
   { path: '/quality/incoming/plastic', permission: 'quality.incoming.view', component: QualityPlastic },

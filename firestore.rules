@@ -2798,6 +2798,19 @@ service cloud.firestore {
       allow delete: if pl_qualityRead() && pl_qualityCanDelete();
     }
 
+    match /quality_pallet_acceptance_reports/{docId} {
+      allow read: if pl_qualityRead();
+      allow create: if pl_qualityCreate() && pl_qualityCanWriteBypassReport()
+        && request.resource.data.reportDate is string
+        && request.resource.data.productionTagId is string
+        && request.resource.data.lineName is string
+        && request.resource.data.productName is string;
+      allow update: if (pl_sameTenantOrLegacyUpdate() || pl_superAdminTenantScopedUpdateOk())
+        && pl_qualityCanWriteBypassReport()
+        && request.resource.data.tenantId == resource.data.tenantId;
+      allow delete: if pl_qualityRead() && pl_qualityCanDelete();
+    }
+
     match /quality_plan_receiving/{docId} {
       allow read: if pl_qualityRead();
       allow create: if pl_qualityCreate() && (pl_qualityCanIncoming() || pl_hasErpPermission('quality.settings.manage'))
