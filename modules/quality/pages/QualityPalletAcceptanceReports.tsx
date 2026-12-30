@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAppStore } from '@/store/useAppStore';
 import { usePrintEngine } from '@/utils/printManager';
@@ -34,6 +34,11 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
   /** The saved report being corrected; null while filling a new one. */
   const [openReport, setOpenReport] = useState<PalletAcceptanceReportRow | null>(null);
   const [savedRows, setSavedRows] = useState<PalletAcceptanceReportRow[]>([]);
+  const [from, setFrom] = useState(() => `${localDateIso().slice(0, 7)}-01`);
+  const [to, setTo] = useState(() => localDateIso());
+  const [savedLoading, setSavedLoading] = useState(true);
+  const [savedError, setSavedError] = useState('');
+  const loadSeqRef = useRef(0);
   const [saving, setSaving] = useState(false);
   const [now, setNow] = useState(new Date());
 
@@ -73,15 +78,30 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     showSignature(saved);
   }, []);
 
-  const loadSavedRows = async () => {
+  const loadSavedRows = useCallback(async () => {
+    // Only the latest request may fill the list: an older range can answer last.
+    const seq = ++loadSeqRef.current;
+    setSavedLoading(true);
+    setSavedError('');
     try {
-      const rows = await qualityPalletAcceptanceReportService.listAll();
+      const rows = await qualityPalletAcceptanceReportService.listRange(from, to);
+      if (seq !== loadSeqRef.current) return;
       setSavedRows(rows.sort((a, b) => `${b.reportDate}${b.reportTime}`.localeCompare(`${a.reportDate}${a.reportTime}`)));
     } catch (error) {
-      toast.error(qualityUserMessage(error, 'تعذر تحميل التقارير المحفوظة'));
+      if (seq !== loadSeqRef.current) return;
+      setSavedRows([]);
+      setSavedError(qualityUserMessage(error, 'تعذر تحميل التقارير المحفوظة'));
+    } finally {
+      if (seq === loadSeqRef.current) setSavedLoading(false);
     }
+  }, [from, to]);
+  useEffect(() => { void loadSavedRows(); }, [loadSavedRows]);
+  /** Keeps a just-saved report visible; widening the range reloads the list. */
+  const showSavedDate = async (reportDate: string) => {
+    if (from && reportDate < from) setFrom(reportDate);
+    else if (to && reportDate > to) setTo(reportDate);
+    else await loadSavedRows();
   };
-  useEffect(() => { void loadSavedRows(); }, []);
 
   const sortedTags = useMemo(
     () => sortPalletAcceptanceTags(tags.filter((tag) => sector === 'all' || tag.sector === sector), masters.lines),
@@ -227,10 +247,11 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     if (!canSave || saving) return;
     setSaving(true);
     try {
-      await qualityPalletAcceptanceReportService.save({ id: openReport?.id, ...buildData() });
+      const data = buildData();
+      await qualityPalletAcceptanceReportService.save({ id: openReport?.id, ...data });
       toast.success(openReport ? 'تم حفظ تعديل التقرير' : 'تم حفظ تقرير قبول ورفض البلته');
       startNew();
-      await loadSavedRows();
+      await showSavedDate(data.reportDate);
     } catch (error) {
       toast.error(qualityUserMessage(error, 'تعذر حفظ التقرير'));
     } finally {
@@ -273,7 +294,7 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
       });
       toast.success('تم حفظ التقرير قبل الطباعة');
       startNew();
-      await loadSavedRows();
+      await showSavedDate(data.reportDate);
     } catch (error) {
       toast.error(qualityUserMessage(error, 'تعذر حفظ التقرير قبل الطباعة'));
     } finally {
@@ -349,9 +370,22 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
         <button type="button" className="qms-btn qms-btn-primary" disabled={!canSave || saving} onClick={() => void save()}>{openReport ? 'حفظ التعديل' : 'حفظ التقرير'}</button>
         <button type="button" className="qms-btn" disabled={!canPrint || saving} onClick={() => void print()}>حفظ وطباعة</button>
       </div>
-      {savedRows.length > 0 ? (
-        <div className="qms-card" style={{ marginTop: 12 }}>
-          <h2 className="qms-title">التقارير المحفوظة</h2>
+      <div className="qms-card" style={{ marginTop: 12 }}>
+        <h2 className="qms-title">التقارير المحفوظة</h2>
+        <div className="qms-row" style={{ alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 12 }}>
+          <label><span className="qms-label">من</span><input className="qms-input" type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></label>
+          <label><span className="qms-label">إلى</span><input className="qms-input" type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></label>
+        </div>
+        {savedError ? (
+          <div className="qms-row" role="alert">
+            <span>{savedError}</span>
+            <button type="button" className="qms-btn qms-btn-ghost" onClick={() => void loadSavedRows()}>إعادة المحاولة</button>
+          </div>
+        ) : savedLoading && savedRows.length === 0 ? (
+          <p className="qms-muted" role="status">جارٍ تحميل التقارير…</p>
+        ) : savedRows.length === 0 ? (
+          <p className="qms-muted">لا توجد تقارير محفوظة في هذه الفترة.</p>
+        ) : (
           <div style={{ overflowX: 'auto' }}>
             <table className="qms-table">
               <thead><tr><th>التاريخ</th><th>الوقت</th><th>الخط</th><th>المنتج</th><th>البلته</th><th>الكمية</th><th>القرار</th><th>إجراءات</th></tr></thead>
@@ -363,12 +397,12 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
               ))}</tbody>
             </table>
           </div>
-        </div>
-      ) : null}
+        )}
+      </div>
       {lineSummary.length > 0 ? (
         <div className="qms-card" style={{ marginTop: 12 }}>
           <h2 className="qms-title">ملخص كل خط</h2>
-          <p className="qms-muted">عدد البلتات والكمية المقبولة والمرفوضة لكل خط حسب التقارير المحفوظة.</p>
+          <p className="qms-muted">عدد البلتات والكمية المقبولة والمرفوضة لكل خط في الفترة المختارة.</p>
           <div className="qms-pallet-summary-grid">
             {lineSummary.map((summary) => (
               <article className="qms-pallet-summary-card" key={`${summary.sector}:${summary.lineName}`}>

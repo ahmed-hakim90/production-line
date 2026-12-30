@@ -8,7 +8,7 @@ import {
   currentQualityActor,
   qmsCollection,
   qmsDoc,
-  listByTenant,
+  listByTenantDateRange,
   activeTenantId,
   stampTenant,
 } from './qualityGateway';
@@ -38,11 +38,16 @@ export interface PalletAcceptanceReportRow extends PalletAcceptanceReportSaveInp
 }
 
 export const qualityPalletAcceptanceReportService = {
-  async listAll(): Promise<PalletAcceptanceReportRow[]> {
+  async listRange(from: string, to: string): Promise<PalletAcceptanceReportRow[]> {
     assertQualityPermission('quality.reports.view');
-    return listByTenant<PalletAcceptanceReportRow>(
+    if (!from || !to) throw new Error('اختر تاريخ البداية والنهاية.');
+    if (to < from) throw new Error('نطاق التاريخ غير صالح.');
+    return listByTenantDateRange<PalletAcceptanceReportRow>(
       QMS_COLLECTIONS.PALLET_ACCEPTANCE_REPORTS,
       activeTenantId(),
+      'reportDate',
+      from,
+      to,
     );
   },
   async save(input: PalletAcceptanceReportSaveInput): Promise<string> {
