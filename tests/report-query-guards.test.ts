@@ -11,7 +11,7 @@ assert.match(service, /where\('productId', '==', normalizedProductId\)/);
 
 // Exports must cover the whole range: the capped getByDateRange drops the oldest reports.
 const reportsPage = readFileSync('modules/production/pages/Reports.tsx', 'utf8');
-const exportHandler = reportsPage.slice(reportsPage.indexOf('const handleExportFilteredReports'));
+const exportHandler = reportsPage.slice(reportsPage.indexOf('const runExcelExport'));
 assert.match(exportHandler.slice(0, 1400), /reportService\.getAllByDateRange\(from, to\)/);
 const uncapped = service.slice(service.indexOf('async getAllByDateRange'), service.indexOf('async existsForLineAndDate'));
 assert.ok(uncapped.length > 0);

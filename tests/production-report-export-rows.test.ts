@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildProductionReportExportRows } from '../modules/production/utils/productionReportExportRows.ts';
+import { buildProductionReportExportRows, resolveCategorySector } from '../modules/production/utils/productionReportExportRows.ts';
 import type { ProductionReport } from '../types.ts';
 
 const reports = [
@@ -146,5 +146,8 @@ assert.deepEqual(
   ],
 );
 assert.equal(deletedRows[0]['الموظف'], 'مشرف محذوف (gone-s)');
+
+assert.equal(resolveCategorySector('عناية'), 'عناية');
+assert.equal(resolveCategorySector(''), '—');
 
 console.log('production-report-export-rows.test.ts: ok');
