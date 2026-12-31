@@ -114,4 +114,37 @@ const injectionRows = buildProductionReportExportRows(
 
 assert.equal(injectionRows[0]['المنتج'], 'نجمة فاكيوم');
 
+// Deleted lines/supervisors stay distinguishable, and category columns are filled.
+const base = {
+  date: '2026-01-05', employeeId: 'gone-supervisor', quantityProduced: 10, workersCount: 1, workHours: 8,
+};
+const deletedRows = buildProductionReportExportRows(
+  [
+    {
+      ...base, id: 'd1', lineId: 'gone-line-1', productId: 'p-seria',
+      workerOutputs: [{
+        workerId: 'w', workerName: 'ع', productId: 'p-seria', productName: 'م', lineId: 'gone-line-1',
+        lineName: 'خارجي 8', dailyTargetQty: 1, outputQty: 1, achievementPercent: 100,
+      }],
+    },
+    { ...base, id: 'd2', lineId: 'gone-line-1', productId: 'p-home' },
+    { ...base, id: 'd3', lineId: 'zz9999-line', productId: 'p-none' },
+  ] as ProductionReport[],
+  {
+    getLineName: () => '—',
+    getProductName: (id) => id,
+    getEmployeeName: () => '—',
+    getProductCategory: (id) => ({ 'p-seria': 'منزلي > سرايا', 'p-home': 'الأجهزة المنزلية > خلاطات' }[id] ?? ''),
+  },
+);
+assert.deepEqual(
+  deletedRows.map((row) => [row['خط الإنتاج'], row['فئة المنتج'], row['منزلي / سريا']]),
+  [
+    ['خارجي 8 (محذوف)', 'منزلي > سرايا', 'سريا'],
+    ['خارجي 8 (محذوف)', 'الأجهزة المنزلية > خلاطات', 'منزلي'],
+    ['خط محذوف (zz9999)', '—', '—'],
+  ],
+);
+assert.equal(deletedRows[0]['الموظف'], 'مشرف محذوف (gone-s)');
+
 console.log('production-report-export-rows.test.ts: ok');

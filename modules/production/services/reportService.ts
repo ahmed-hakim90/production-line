@@ -308,6 +308,27 @@ export const reportService = {
     }
   },
 
+  /**
+   * Every report in the range, with no page cap. For user-requested exports only:
+   * getByDateRange stops at REPORT_LIST_MAX_PAGES and silently drops the oldest reports.
+   */
+  async getAllByDateRange(startDate: string, endDate: string): Promise<ProductionReport[]> {
+    if (!isConfigured) return [];
+    const all: ProductionReport[] = [];
+    let cursor: FirestoreCursor = null;
+    do {
+      const page = await this.listByDateRangePaged({
+        startDate,
+        endDate,
+        limit: MAX_PAGE_SIZE,
+        cursor,
+      });
+      all.push(...page.items);
+      cursor = page.hasMore ? page.nextCursor : null;
+    } while (cursor);
+    return all;
+  },
+
   async existsForLineAndDate(lineId: string, date: string): Promise<boolean> {
     if (!isConfigured) return false;
     try {
