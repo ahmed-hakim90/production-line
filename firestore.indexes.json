@@ -105,6 +105,14 @@
       ]
     },
     {
+      "collectionGroup": "quality_pallet_acceptance_reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tenantId", "order": "ASCENDING" },
+        { "fieldPath": "reportDate", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "quality_plan_receiving_reports",
       "queryScope": "COLLECTION",
       "fields": [

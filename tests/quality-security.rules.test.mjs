@@ -1003,5 +1003,49 @@ await assertFails(planRange('prOther', 'tenantA'));
 await assertFails(planReports('prOther').get());
 await assertFails(planReports('prOther').doc('prManage').get());
 
+// Pallet accept/reject reports (تقارير قبول ورفض البلتات).
+const palletReport = (uid, tenantId = 'tenantA', extra = {}) => ({
+  tenantId, moduleSource: 'qms', reportDate: '2026-12-30', reportTime: '10:00', productionTagId: 'tag-1',
+  lineId: 'line-1', lineName: 'خط 1', productId: 'p1', productName: 'منتج', productCode: 'P-1', sector: 'home',
+  palletNumber: 1, quantity: 40, decision: 'مقبول', signatureDataUrl: '',
+  createdByUid: uid, createdByName: 'x', updatedByUid: uid, updatedByName: 'x', ...extra,
+});
+const palletUsers = {
+  paExport: { 'quality.reports.view': true, 'quality.reports.export': true },
+  paPrint: { 'quality.view': true, 'quality.print': true },
+  paApprove: { 'quality.reports.view': true, 'quality.approve': true },
+  paDelete: { 'quality.reports.view': true, 'quality.records.delete': true },
+  paSettings: { 'quality.view': true, 'quality.settings.manage': true },
+  paViewer: { 'quality.reports.view': true },
+  paStranger: { 'products.view': true },
+};
+await testEnv.withSecurityRulesDisabled(async (context) => {
+  const seed = async (uid, tenantId, permissions) => {
+    await context.firestore().doc(`roles/${uid}`).set({ tenantId, permissions });
+    await context.firestore().doc(`users/${uid}`).set({ tenantId, isActive: true, isSuperAdmin: false, roleId: uid });
+  };
+  for (const [uid, permissions] of Object.entries(palletUsers)) await seed(uid, 'tenantA', permissions);
+  await seed('paOther', 'tenantB', palletUsers.paExport);
+});
+const palletReports = (uid) => testEnv.authenticatedContext(uid).firestore().collection('quality_pallet_acceptance_reports');
+const palletList = (uid, tenantId) => palletReports(uid).where('tenantId', '==', tenantId)
+  .where('reportDate', '>=', '2026-12-01').where('reportDate', '<=', '2026-12-31').get();
+for (const uid of ['paExport', 'paPrint', 'paApprove']) {
+  await assertSucceeds(palletReports(uid).doc(uid).set(palletReport(uid)));
+  await assertSucceeds(palletReports(uid).doc(uid).update({ quantity: 12, updatedByUid: uid }));
+  await assertFails(palletReports(uid).doc(uid).delete());
+}
+await assertFails(palletReports('paExport').doc('paExport').update({ tenantId: 'tenantB' }));
+await assertFails(palletReports('paExport').doc('foreign').set(palletReport('paExport', 'tenantB')));
+for (const uid of ['paViewer', 'paStranger']) await assertFails(palletReports(uid).doc(uid).set(palletReport(uid)));
+await assertSucceeds(palletList('paViewer', 'tenantA'));
+await assertFails(palletList('paStranger', 'tenantA'));
+await assertFails(palletList('paOther', 'tenantA'));
+await assertFails(palletReports('paOther').get());
+await assertFails(palletReports('paOther').doc('paExport').get());
+await assertFails(palletReports('paOther').doc('paExport').delete());
+await assertSucceeds(palletReports('paDelete').doc('paExport').delete());
+await assertSucceeds(palletReports('paSettings').doc('paPrint').delete());
+
 await testEnv.cleanup();
 console.log(`quality security rules passed on firestore ${process.env.FIRESTORE_EMULATOR_HOST} storage ${process.env.FIREBASE_STORAGE_EMULATOR_HOST}`);
