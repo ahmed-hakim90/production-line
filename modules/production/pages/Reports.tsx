@@ -98,6 +98,7 @@ import {
   sumWorkersCountPatch,
 } from '../utils/lineAssignmentWorkersCount';
 import { getPresenceLabel, summarizeWorkerPresenceDays, summarizeWorkerPresenceRows } from '../utils/workerPresence';
+import { withDeletedNames } from '@/modules/production/utils/productionReportExportRows';
 import { resolveProductCategoryLabel } from '@/modules/catalog/lib/resolveProductCategory';
 import { reportService, type FirestoreCursor, REPORT_LIST_MAX_PAGES } from '@/modules/production/services/reportService';
 import {
@@ -551,6 +552,9 @@ type FactoryGeneralRow = {
   finishedBalance: number;
   finalProductBalance: number;
 };
+
+/** PDF and WhatsApp capture one tall image; browsers fail on very tall canvases. */
+const MAX_CAPTURED_REPORT_ROWS = 200;
 
 type FactoryGeneralSortKey =
   | 'lineName'
@@ -1568,11 +1572,11 @@ export const Reports: React.FC = () => {
     return m;
   }, [_rawProducts]);
 
-  const reportCosts = useMemo(() => {
+  const buildCostsFor = useCallback((source: ProductionReport[]) => {
     if (!canViewCosts) return new Map<string, number>();
     const hourlyRate = laborSettings?.hourlyRate ?? 0;
     const conversionCosts = buildReportsCosts(
-      displayedReports,
+      source,
       hourlyRate,
       costCenters,
       costCenterValues,
@@ -1581,13 +1585,14 @@ export const Reports: React.FC = () => {
       costMonthlyWorkingDays,
       productCategoryById,
     );
-    displayedReports.forEach((report) => {
+    source.forEach((report) => {
       if (!report.id) return;
       const fullUnitCost = Number(report.fullManufacturingUnitCostSnapshot || 0);
       if (fullUnitCost > 0) conversionCosts.set(report.id, fullUnitCost);
     });
     return conversionCosts;
-  }, [canViewCosts, displayedReports, laborSettings, costCenters, costCenterValues, costAllocations, supervisorHourlyRates, costMonthlyWorkingDays, productCategoryById]);
+  }, [canViewCosts, laborSettings, costCenters, costCenterValues, costAllocations, supervisorHourlyRates, costMonthlyWorkingDays, productCategoryById]);
+  const reportCosts = useMemo(() => buildCostsFor(displayedReports), [buildCostsFor, displayedReports]);
 
   const hourlyRateForCosts = laborSettings?.hourlyRate ?? 0;
   const noCostSettingsForBreakdown = hourlyRateForCosts <= 0 && costCenters.length === 0;
@@ -1737,10 +1742,10 @@ export const Reports: React.FC = () => {
   );
 
   /** جدول التقارير + التجميع: يطبّق نص البحث على كود التقرير والمنتج والخط والمشرف والكود والكمية… */
-  const searchFilteredReports = useMemo(() => {
+  const applyReportSearch = useCallback((source: ProductionReport[]) => {
     const q = factorySearch.trim();
-    if (!q) return displayedReports;
-    return displayedReports.filter((r) => {
+    if (!q) return source;
+    return source.filter((r) => {
       const catalog = r.reportType === 'component_injection'
         ? rawMaterialOptions.find((x) => x.id === r.productId)
         : _rawProducts.find((x) => x.id === r.productId);
@@ -1760,7 +1765,6 @@ export const Reports: React.FC = () => {
       ]);
     });
   }, [
-    displayedReports,
     factorySearch,
     getLineName,
     getEmployeeName,
@@ -1768,6 +1772,17 @@ export const Reports: React.FC = () => {
     _rawProducts,
     rawMaterialOptions,
   ]);
+  const searchFilteredReports = useMemo(
+    () => applyReportSearch(displayedReports),
+    [applyReportSearch, displayedReports],
+  );
+
+  /** Names for a set of reports; deleted lines/supervisors stay identifiable once the lists are loaded. */
+  const getReportNameLookups = useCallback((source: ProductionReport[]) => (
+    _rawLines.length > 0 && employees.length > 0
+      ? withDeletedNames(source, { getLineName, getEmployeeName })
+      : { getLineName, getEmployeeName }
+  ), [_rawLines, employees, getLineName, getEmployeeName]);
 
   const groupedReports = useMemo(() => {
     if (reportGroupBy === 'none') return [];
@@ -1822,8 +1837,11 @@ export const Reports: React.FC = () => {
     return Array.from(groups.values()).sort((a, b) => a.label.localeCompare(b.label, 'ar'));
   }, [reportGroupBy, searchFilteredReports, employees, _rawLines, rawMaterialOptions, _rawProducts]);
 
-  const factoryGeneralRows = useMemo<FactoryGeneralRow[]>(() => {
-    const source = displayedReports;
+  const buildFactoryGeneralRows = useCallback((
+    source: ProductionReport[],
+    costs: Map<string, number>,
+  ): FactoryGeneralRow[] => {
+    const names = getReportNameLookups(source);
     const grouped = new Map<string, {
       lineId: string;
       supervisorId: string;
@@ -1864,7 +1882,7 @@ export const Reports: React.FC = () => {
       const productionWorkers = countPresentReportWorkerOutputs(report)
         ?? Number(report.workersProductionCount || report.workersCount || 0);
       const workersCount = Number(report.workersCount || 0);
-      const unitCost = report.id ? Number(reportCosts.get(report.id) || 0) : 0;
+      const unitCost = report.id ? Number(costs.get(report.id) || 0) : 0;
       current.totalProducedQty += produced;
       current.totalProductionWorkers += productionWorkers;
       current.totalWorkersCount += workersCount;
@@ -1890,8 +1908,8 @@ export const Reports: React.FC = () => {
         supervisorId: row.supervisorId,
         productId: row.productId,
         reportType: row.reportType,
-        lineName: getLineName(row.lineId),
-        supervisorName: getEmployeeName(row.supervisorId),
+        lineName: names.getLineName(row.lineId),
+        supervisorName: names.getEmployeeName(row.supervisorId),
         productName: getProductName(row.productId, row.reportType, row.productNameSnapshot),
         productCodeSnapshot: row.productCodeSnapshot,
         totalProducedQty: row.totalProducedQty,
@@ -1922,17 +1940,18 @@ export const Reports: React.FC = () => {
 
     return filtered;
   }, [
-    displayedReports,
-    reportCosts,
     productBalanceByWarehouseBucket,
-    getLineName,
-    getEmployeeName,
+    getReportNameLookups,
     getProductName,
     factorySearch,
   ]);
+  const factoryGeneralRows = useMemo(
+    () => buildFactoryGeneralRows(displayedReports, reportCosts),
+    [buildFactoryGeneralRows, displayedReports, reportCosts],
+  );
 
-  const factoryGeneralSortedRows = useMemo(() => {
-    const rows = [...factoryGeneralRows];
+  const sortFactoryGeneralRows = useCallback((source: FactoryGeneralRow[]) => {
+    const rows = [...source];
     rows.sort((a, b) => {
       const aVal = a[factorySortKey];
       const bVal = b[factorySortKey];
@@ -1945,11 +1964,15 @@ export const Reports: React.FC = () => {
       return factorySortDirection === 'asc' ? result : -result;
     });
     return rows;
-  }, [factoryGeneralRows, factorySortKey, factorySortDirection]);
+  }, [factorySortKey, factorySortDirection]);
+  const factoryGeneralSortedRows = useMemo(
+    () => sortFactoryGeneralRows(factoryGeneralRows),
+    [sortFactoryGeneralRows, factoryGeneralRows],
+  );
 
-  const factoryGeneralExportRows = useMemo(
-    () =>
-      factoryGeneralSortedRows.map((row) => ({
+  const buildFactoryGeneralExportRows = useCallback(
+    (rows: FactoryGeneralRow[]) =>
+      sortFactoryGeneralRows(rows).map((row) => ({
         'الخط': row.lineName,
         'المشرف': row.supervisorName,
         'الصنف': row.productName,
@@ -1964,7 +1987,7 @@ export const Reports: React.FC = () => {
         'رصيد تم الصنع': Number(row.finishedBalance.toFixed(2)),
         'رصيد منتج تام': Number(row.finalProductBalance.toFixed(2)),
       })),
-    [factoryGeneralSortedRows, canViewCosts],
+    [sortFactoryGeneralRows, canViewCosts],
   );
 
   const woMap = useMemo(() => {
@@ -2006,8 +2029,12 @@ export const Reports: React.FC = () => {
   // â”€â”€ Bulk print data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const printRows = useMemo(
-    () => mapReportsToPrintRows(displayedReports, lookups, canViewCosts ? reportCosts : undefined),
-    [displayedReports, lookups, canViewCosts, reportCosts]
+    () => mapReportsToPrintRows(
+      searchFilteredReports,
+      { ...lookups, ...getReportNameLookups(searchFilteredReports) },
+      canViewCosts ? reportCosts : undefined,
+    ),
+    [searchFilteredReports, lookups, getReportNameLookups, canViewCosts, reportCosts]
   );
   const printTotals = useMemo(() => computePrintTotals(printRows), [printRows]);
   const { printDocument } = usePrintEngine();
@@ -2070,7 +2097,21 @@ export const Reports: React.FC = () => {
     [buildReportRow, printDocument, printTemplate]
   );
 
+  /** Print/PDF/WhatsApp use the loaded preview, so refuse when it is partial or too long to capture. */
+  const canOutputPreview = useCallback((maxRows?: number) => {
+    if (viewMode !== 'today' && rangeHasMore) {
+      toast.error('الفترة أكبر من المعروض على الشاشة، والملف هيطلع ناقص. قلّل نطاق التاريخ أو استخدم تصدير Excel.');
+      return false;
+    }
+    if (maxRows && printRows.length > maxRows) {
+      toast.error(`عدد التقارير ${printRows.length}، والحد هنا ${maxRows}. قلّل نطاق التاريخ أو استخدم الطباعة أو تصدير Excel.`);
+      return false;
+    }
+    return true;
+  }, [viewMode, rangeHasMore, printRows.length]);
+
   const triggerBulkPrint = useCallback(() => {
+    if (!canOutputPreview()) return;
     printDocument({
       documentTitle: 'تقارير-الإنتاج',
       printSettings: printTemplate,
@@ -2085,7 +2126,7 @@ export const Reports: React.FC = () => {
         />
       ),
     });
-  }, [bulkPrintTitle, printDocument, printRows, printTemplate, printTotals]);
+  }, [canOutputPreview, bulkPrintTitle, printDocument, printRows, printTemplate, printTotals]);
 
   const showShareFeedback = useCallback((result: ShareResult) => {
     const msg = getShareResultFeedbackMessage(result, { downloadEntityLabel: 'التقرير' });
@@ -2247,21 +2288,6 @@ export const Reports: React.FC = () => {
     },
     [loadFullRangeReports, generalMonthlyReportKind],
   );
-
-  const handleExportFactoryGeneral = useCallback(() => {
-    if (!canExportFromPage || factoryGeneralExportRows.length === 0) {
-      toast.error('لا توجد بيانات للتصدير.');
-      return;
-    }
-    // The summary is built from the loaded preview, which is capped on wide ranges.
-    if (viewMode !== 'today' && rangeHasMore) {
-      toast.error('الملخص غير مكتمل لأن الفترة كبيرة جدًا. قلّل نطاق التاريخ أو صدّر التقارير التفصيلية.');
-      return;
-    }
-    void import('../../../utils/exportExcel').then(({ exportFactoryGeneralReport }) =>
-      exportFactoryGeneralReport(factoryGeneralExportRows, startDate, endDate),
-    );
-  }, [canExportFromPage, factoryGeneralExportRows, startDate, endDate, viewMode, rangeHasMore]);
 
   const prevViewModeRef = useRef(viewMode);
   useEffect(() => {
@@ -3188,7 +3214,7 @@ export const Reports: React.FC = () => {
   );
 
   const handlePDF = async () => {
-    if (!bulkPrintRef.current) return;
+    if (!bulkPrintRef.current || !canOutputPreview(MAX_CAPTURED_REPORT_ROWS)) return;
     setExporting(true);
     try {
       await waitForExportPaint(150);
@@ -3204,7 +3230,7 @@ export const Reports: React.FC = () => {
   };
 
   const handleWhatsApp = async () => {
-    if (!bulkPrintRef.current) return;
+    if (!bulkPrintRef.current || !canOutputPreview(MAX_CAPTURED_REPORT_ROWS)) return;
     if (shareWhatsAppLockRef.current) return;
     shareWhatsAppLockRef.current = true;
     setExporting(true);
@@ -4108,43 +4134,30 @@ export const Reports: React.FC = () => {
     );
   };
 
-  const handleExportFilteredReports = useCallback(async () => {
+  /** Every report of the selected period, not just the loaded preview. Null means nothing to export. */
+  const runExcelExport = useCallback(async (
+    save: (reports: ProductionReport[], from: string, to: string) => Promise<void>,
+  ) => {
     if (!canExportFromPage) return;
     // Without these lists every name would be exported as deleted.
     if (_rawLines.length === 0 || employees.length === 0 || _rawProducts.length === 0) {
       toast.error('بيانات الخطوط والمشرفين والمنتجات لم تُحمّل بعد. انتظر قليلًا ثم أعد التصدير.');
       return;
     }
-    const from = viewMode === 'today' ? getOperationalDateString(reportBehavior.operationalDayStartHour) : startDate;
-    const to = viewMode === 'today' ? getOperationalDateString(reportBehavior.operationalDayStartHour) : endDate;
+    const today = getOperationalDateString(reportBehavior.operationalDayStartHour);
+    const from = viewMode === 'today' ? today : startDate;
+    const to = viewMode === 'today' ? today : endDate;
     setExporting(true);
     try {
       const allRangeReports = await reportService.getAllByDateRange(from, to);
       const filtered = sortReports(applyReportFilters(allRangeReports));
       if (filtered.length === 0) {
-        setSaveToastType('error');
-        setSaveToast('لا توجد بيانات مطابقة للتصدير');
-        setTimeout(() => setSaveToast(null), 3000);
+        toast.error('لا توجد بيانات مطابقة للتصدير');
         return;
       }
-      const exportCosts = canViewCosts
-        ? buildReportsCosts(
-            filtered,
-            laborSettings?.hourlyRate ?? 0,
-            costCenters,
-            costCenterValues,
-            costAllocations,
-            supervisorHourlyRates,
-            costMonthlyWorkingDays,
-            productCategoryById,
-          )
-        : undefined;
-      const { exportReportsByDateRange } = await import('../../../utils/exportExcel');
-      exportReportsByDateRange(filtered, from, to, lookups, exportCosts);
+      await save(filtered, from, to);
     } catch (error) {
-      setSaveToastType('error');
-      setSaveToast((error as Error)?.message || 'تعذر التصدير. حاول مرة أخرى.');
-      setTimeout(() => setSaveToast(null), 3500);
+      toast.error((error as Error)?.message || 'تعذر التصدير. حاول مرة أخرى.');
     } finally {
       setExporting(false);
     }
@@ -4153,21 +4166,34 @@ export const Reports: React.FC = () => {
     _rawLines,
     employees,
     _rawProducts,
+    reportBehavior.operationalDayStartHour,
     viewMode,
     startDate,
     endDate,
     sortReports,
     applyReportFilters,
-    canViewCosts,
-    laborSettings,
-    costCenters,
-    costCenterValues,
-    costAllocations,
-    supervisorHourlyRates,
-    costMonthlyWorkingDays,
-    productCategoryById,
-    lookups,
   ]);
+
+  const handleExportFilteredReports = useCallback(() => runExcelExport(async (reports, from, to) => {
+    const matching = applyReportSearch(reports);
+    if (matching.length === 0) {
+      toast.error('لا توجد بيانات مطابقة للتصدير');
+      return;
+    }
+    const { exportReportsByDateRange } = await import('../../../utils/exportExcel');
+    // Costs come from the whole filtered set so a search does not change them.
+    exportReportsByDateRange(matching, from, to, lookups, canViewCosts ? buildCostsFor(reports) : undefined);
+  }), [runExcelExport, applyReportSearch, lookups, canViewCosts, buildCostsFor]);
+
+  const handleExportFactoryGeneral = useCallback(() => runExcelExport(async (reports, from, to) => {
+    const rows = buildFactoryGeneralExportRows(buildFactoryGeneralRows(reports, buildCostsFor(reports)));
+    if (rows.length === 0) {
+      toast.error('لا توجد بيانات مطابقة للتصدير');
+      return;
+    }
+    const { exportFactoryGeneralReport } = await import('../../../utils/exportExcel');
+    exportFactoryGeneralReport(rows, from, to);
+  }), [runExcelExport, buildFactoryGeneralExportRows, buildFactoryGeneralRows, buildCostsFor]);
 
   const reportsListEmptyTitle = rangeLoading
     ? 'جاري تحميل التقارير…'
@@ -4280,59 +4306,51 @@ export const Reports: React.FC = () => {
           <OpsMoreActionsMenu
             items={[
           {
+            label: exporting ? 'جاري التصدير...' : 'التقارير التفصيلية (Excel)',
+            icon: 'table_chart',
+            group: 'تصدير Excel',
+            hidden: !canExportFromPage || searchFilteredReports.length === 0,
+            disabled: exporting,
+            onClick: () => { void handleExportFilteredReports(); },
+          },
+          {
+            label: 'ملخص المصنع العام (Excel)',
+            icon: 'analytics',
+            group: 'تصدير Excel',
+            hidden: !canExportFromPage || factoryGeneralRows.length === 0,
+            disabled: exporting,
+            onClick: () => { void handleExportFactoryGeneral(); },
+          },
+          {
+            label: 'طباعة التقارير',
+            icon: 'print',
+            group: 'طباعة ومشاركة',
+            hidden: !canExportFromPage || searchFilteredReports.length === 0,
+            disabled: exporting,
+            onClick: triggerBulkPrint,
+          },
+          {
+            label: 'تنزيل PDF',
+            icon: 'picture_as_pdf',
+            group: 'طباعة ومشاركة',
+            hidden: !canExportFromPage || searchFilteredReports.length === 0,
+            disabled: exporting,
+            onClick: handlePDF,
+          },
+          {
+            label: 'مشاركة عبر واتساب',
+            icon: 'share',
+            group: 'طباعة ومشاركة',
+            hidden: !canExportFromPage || searchFilteredReports.length === 0,
+            disabled: exporting,
+            onClick: handleWhatsApp,
+          },
+          {
             label: 'إنشاء تقرير مكون حقن',
             icon: 'add_circle',
             group: 'التقارير',
             hidden: !canManageComponentInjectionReports || !reportsModalCreateEnabled,
             onClick: openCreateComponent,
-          },
-          {
-            label: 'تصدير ملخص المصنع العام (Excel)',
-            icon: 'analytics',
-            group: 'تصدير',
-            hidden: !canExportFromPage || factoryGeneralRows.length === 0,
-            onClick: handleExportFactoryGeneral,
-          },
-          {
-            label: 'تصدير تقارير الإنتاج التفصيلية (Excel)',
-            icon: 'table_chart',
-            group: 'تصدير',
-            hidden: !canExportFromPage || displayedReports.length === 0,
-            onClick: () => { void handleExportFilteredReports(); },
-          },
-          {
-            label: 'تصدير أوامر الشغل (Excel)',
-            icon: 'assignment',
-            group: 'تصدير',
-            hidden: !canExportFromPage || !can('workOrders.view') || workOrders.length === 0,
-            onClick: () =>
-              void import('../../../utils/exportExcel').then(({ exportWorkOrders }) =>
-                exportWorkOrders(workOrders, { getProductName, getLineName, getSupervisorName: getEmployeeName }),
-              ),
-          },
-          {
-            label: 'طباعة تقارير الإنتاج',
-            icon: 'print',
-            group: 'تصدير',
-            hidden: !canExportFromPage || displayedReports.length === 0,
-            disabled: exporting,
-            onClick: triggerBulkPrint,
-          },
-          {
-            label: exporting ? 'جاري التصدير...' : 'تصدير تقارير الإنتاج (PDF)',
-            icon: 'picture_as_pdf',
-            group: 'تصدير',
-            hidden: !canExportFromPage || displayedReports.length === 0,
-            disabled: exporting,
-            onClick: handlePDF,
-          },
-          {
-            label: 'مشاركة تقارير الإنتاج عبر واتساب',
-            icon: 'share',
-            group: 'تصدير',
-            hidden: !canExportFromPage || displayedReports.length === 0,
-            disabled: exporting,
-            onClick: handleWhatsApp,
           },
           {
             label: 'تحميل قالب استيراد التقارير (Excel)',
@@ -4526,7 +4544,7 @@ export const Reports: React.FC = () => {
                     type="button"
                     className="h-9 text-xs"
                     onClick={handleExportFactoryGeneral}
-                    disabled={rangeLoading || factoryGeneralExportRows.length === 0}
+                    disabled={rangeLoading || factoryGeneralRows.length === 0}
                     title="تصدير ملخص المصنع العام Excel"
                   >
                     <ReportIcon name="download" className="text-sm" />
