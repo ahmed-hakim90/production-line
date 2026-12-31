@@ -86,6 +86,20 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     showSignature(saved);
   }, []);
 
+  const showSignature = (dataUrl: string) => {
+    setSignatureDataUrl(dataUrl);
+    window.requestAnimationFrame(() => {
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      if (!canvas || !ctx) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!dataUrl) return;
+      const image = new Image();
+      image.onload = () => ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      image.src = dataUrl;
+    });
+  };
+
   const loadSavedRows = useCallback(async () => {
     // Only the latest request may fill the list: an older range can answer last.
     const seq = ++loadSeqRef.current;
@@ -96,9 +110,12 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
       if (seq !== loadSeqRef.current) return;
       setSavedRows(rows.sort((a, b) => `${b.reportDate}${b.reportTime}`.localeCompare(`${a.reportDate}${a.reportTime}`)));
     } catch (error) {
+      setSavedError(qualityUserMessage(error, 'تعذر تحميل التقارير المحفوظة'));
       toast.error(qualityUserMessage(error, 'تعذر تحميل التقارير المحفوظة'));
+    } finally {
+      setSavedLoading(false);
     }
-  };
+  }, [from, to]);
   useEffect(() => { void loadSavedRows(); }, []);
 
   const sortedTags = useMemo(
@@ -110,10 +127,44 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     ?? (openReport && openReport.productionTagId === tagId
       ? { id: tagId, lineId: openReport.lineId, lineName: openReport.lineName, productName: openReport.productName, sector: openReport.sector }
       : undefined);
+
+  const updateQuantityDraft = (tagIdValue: string, nextQuantity: number) => {
+    setQuantityDrafts((current) => {
+      const next = { ...current, [tagIdValue]: nextQuantity };
+      window.localStorage.setItem('quality:pallet-acceptance-quantities', JSON.stringify(next));
+      return next;
+    });
+  };
+  const updateDisplayLabel = (tagIdValue: string, label: string) => {
+    setDisplayLabelDrafts((current) => {
+      const next = { ...current, [tagIdValue]: label };
+      window.localStorage.setItem('quality:pallet-acceptance-display-labels', JSON.stringify(next));
+      return next;
+    });
+  };
+  const nextPalletNumberFor = (tagIdValue: string, date: string): number => {
+    const tag = tags.find((item) => item.id === tagIdValue);
+    if (!tag) return 1;
+    const numbers = savedRows
+      .filter((row) => row.lineName === tag.lineName && row.reportDate === date)
+      .map((row) => row.palletNumber);
+    return numbers.length ? Math.max(...numbers) + 1 : 1;
+  };
+  const showSavedDate = async (date: string) => {
+    const monthStart = `${date.slice(0, 7)}-01`;
+    setFrom(monthStart);
+    setTo(date);
+    const rows = await qualityPalletAcceptanceReportService.listRange(monthStart, date);
+    setSavedRows(rows.sort((a, b) => `${b.reportDate}${b.reportTime}`.localeCompare(`${a.reportDate}${a.reportTime}`)));
+  };
   const selectedProduct = masters.products.find((product) => product.id === productId);
   const lineName = selectedTag?.lineName || '';
   const productName = selectedProduct?.name || selectedTag?.productName || '';
   const productCode = selectedProduct?.code || '';
+  const printProductName = displayLabelDrafts[selectedTag?.id || '']?.trim()
+    || selectedProduct?.name
+    || selectedTag?.productName
+    || '';
   const visibleDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const visibleTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
   const lineSummary = useMemo(() => {
@@ -155,12 +206,12 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     const tag = tags.find((item) => item.id === id);
     setProductId(tag?.productId || '');
     if (!preserveQuantity) setQuantity(quantityDrafts[id] ?? 0);
-    if (!savedId && !palletNumberEdited) setPalletNumber(nextPalletNumberFor(id, dateValue));
+    if (!openReport && !palletNumberEdited) setPalletNumber(nextPalletNumberFor(id, dateValue));
   };
   useEffect(() => {
-    if (savedId || palletNumberEdited) return;
+    if (openReport || palletNumberEdited) return;
     setPalletNumber(nextPalletNumberFor(tagId, dateValue));
-  }, [savedRows, tagId, dateValue, savedId, palletNumberEdited]);
+  }, [savedRows, tagId, dateValue, openReport, palletNumberEdited]);
 
   const getPoint = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -381,7 +432,7 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
           <label><span className="qms-label">التاريخ</span><input className="qms-input" type="date" value={dateValue} onChange={(event) => {
             setDateEdited(true);
             setDateValue(event.target.value);
-            if (!savedId && !palletNumberEdited) setPalletNumber(nextPalletNumberFor(tagId, event.target.value));
+            if (!openReport && !palletNumberEdited) setPalletNumber(nextPalletNumberFor(tagId, event.target.value));
           }} /></label>
           <label><span className="qms-label">الوقت</span><input className="qms-input" type="time" step="1" value={timeValue} onChange={(event) => { setTimeEdited(true); setTimeValue(event.target.value); }} /></label>
           <div className="qms-pallet-decision">
@@ -442,7 +493,7 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
               <tbody>{savedRows.map((row) => (
                 <tr key={row.id}>
                   <td className="qms-pallet-english-value">{row.reportDate}</td><td className="qms-pallet-english-value">{row.reportTime}</td><td>{row.lineName}</td><td>{row.productName}</td><td className="qms-pallet-english-value">{row.palletNumber}</td><td className="qms-pallet-english-value">{row.quantity}</td><td>{row.decision}</td>
-                  <td><div className="qms-row"><button type="button" className="qms-btn qms-btn-ghost" onClick={() => editSavedRow(row)}>تعديل</button><button type="button" className="qms-btn qms-btn-danger" onClick={() => void removeSavedRow(row)}>حذف</button></div></td>
+                  <td><div className="qms-row"><button type="button" className="qms-btn qms-btn-ghost" onClick={() => editSavedRow(row)}>تعديل</button><button type="button" className="qms-btn qms-btn-ghost" disabled={!canPrint} onClick={() => printSavedRow(row)}>طباعة</button><button type="button" className="qms-btn qms-btn-danger" onClick={() => void removeSavedRow(row)}>حذف</button></div></td>
                 </tr>
               ))}</tbody>
             </table>
