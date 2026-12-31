@@ -98,6 +98,7 @@ import {
   sumWorkersCountPatch,
 } from '../utils/lineAssignmentWorkersCount';
 import { getPresenceLabel, summarizeWorkerPresenceDays, summarizeWorkerPresenceRows } from '../utils/workerPresence';
+import { resolveProductCategoryLabel } from '@/modules/catalog/lib/resolveProductCategory';
 import { reportService, type FirestoreCursor, REPORT_LIST_MAX_PAGES } from '@/modules/production/services/reportService';
 import {
   buildReportRangeLoadKey,
@@ -1992,9 +1993,14 @@ export const Reports: React.FC = () => {
     return reportCode ? `QR-${reportCode}` : 'QR';
   }, []);
 
+  const getProductCategory = useCallback((productId: string) => {
+    const product = productByProductId.get(String(productId));
+    return product ? resolveProductCategoryLabel(product, productCategories) : '';
+  }, [productByProductId, productCategories]);
+
   const lookups = useMemo(
-    () => ({ getLineName, getProductName, getEmployeeName, getWorkOrder, getUnitsPerCarton }),
-    [getLineName, getProductName, getEmployeeName, getWorkOrder, getUnitsPerCarton]
+    () => ({ getLineName, getProductName, getEmployeeName, getWorkOrder, getUnitsPerCarton, getProductCategory }),
+    [getLineName, getProductName, getEmployeeName, getWorkOrder, getUnitsPerCarton, getProductCategory]
   );
 
   // â”€â”€ Bulk print data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -2247,10 +2253,15 @@ export const Reports: React.FC = () => {
       toast.error('لا توجد بيانات للتصدير.');
       return;
     }
+    // The summary is built from the loaded preview, which is capped on wide ranges.
+    if (viewMode !== 'today' && rangeHasMore) {
+      toast.error('الملخص غير مكتمل لأن الفترة كبيرة جدًا. قلّل نطاق التاريخ أو صدّر التقارير التفصيلية.');
+      return;
+    }
     void import('../../../utils/exportExcel').then(({ exportFactoryGeneralReport }) =>
       exportFactoryGeneralReport(factoryGeneralExportRows, startDate, endDate),
     );
-  }, [canExportFromPage, factoryGeneralExportRows, startDate, endDate]);
+  }, [canExportFromPage, factoryGeneralExportRows, startDate, endDate, viewMode, rangeHasMore]);
 
   const prevViewModeRef = useRef(viewMode);
   useEffect(() => {
@@ -4099,11 +4110,16 @@ export const Reports: React.FC = () => {
 
   const handleExportFilteredReports = useCallback(async () => {
     if (!canExportFromPage) return;
+    // Without these lists every name would be exported as deleted.
+    if (_rawLines.length === 0 || employees.length === 0 || _rawProducts.length === 0) {
+      toast.error('بيانات الخطوط والمشرفين والمنتجات لم تُحمّل بعد. انتظر قليلًا ثم أعد التصدير.');
+      return;
+    }
     const from = viewMode === 'today' ? getOperationalDateString(reportBehavior.operationalDayStartHour) : startDate;
     const to = viewMode === 'today' ? getOperationalDateString(reportBehavior.operationalDayStartHour) : endDate;
     setExporting(true);
     try {
-      const allRangeReports = await reportService.getByDateRange(from, to);
+      const allRangeReports = await reportService.getAllByDateRange(from, to);
       const filtered = sortReports(applyReportFilters(allRangeReports));
       if (filtered.length === 0) {
         setSaveToastType('error');
@@ -4134,6 +4150,9 @@ export const Reports: React.FC = () => {
     }
   }, [
     canExportFromPage,
+    _rawLines,
+    employees,
+    _rawProducts,
     viewMode,
     startDate,
     endDate,

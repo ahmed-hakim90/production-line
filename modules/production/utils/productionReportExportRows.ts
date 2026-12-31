@@ -7,6 +7,8 @@ export interface ProductionReportExportRow {
   التاريخ: string;
   'خط الإنتاج': string;
   المنتج: string;
+  'فئة المنتج'?: string;
+  'منزلي / سريا'?: string;
   الموظف: string;
   'الكمية المنتجة': number;
   الهالك: number;
@@ -35,7 +37,36 @@ export interface ProductionReportExportLookupFns {
   ) => string;
   getEmployeeName: (id: string) => string;
   getWorkOrder?: (id: string) => WorkOrder | undefined;
+  /** Full category path of the product, e.g. "parent > child". */
+  getProductCategory?: (productId: string) => string;
 }
+
+const MISSING_NAME = '—';
+const text = (value: unknown): string => String(value ?? '').trim();
+const shortId = (id: string): string => id.slice(0, 6);
+
+/** Home-appliance vs seria split, read from the category path. '—' when the path names neither. */
+export const resolveCategorySector = (categoryPath: string): string => {
+  if (/سريا|سرايا/.test(categoryPath)) return 'سريا';
+  if (/منزل/.test(categoryPath)) return 'منزلي';
+  return MISSING_NAME;
+};
+
+/** Line names saved inside worker outputs; they survive deleting the line itself. */
+const collectSavedLineNames = (reports: ProductionReport[]): Map<string, string> => {
+  const names = new Map<string, string>();
+  reports.forEach((report) => (report.workerOutputs ?? []).forEach((row) => {
+    const id = text(row.lineId);
+    const name = text(row.lineName);
+    if (id && name && name !== MISSING_NAME && name !== id && !names.has(id)) names.set(id, name);
+  }));
+  return names;
+};
+
+const categoryColumns = (path: string) => ({
+  'فئة المنتج': path || MISSING_NAME,
+  'منزلي / سريا': resolveCategorySector(path),
+});
 
 export const buildProductionReportExportRows = (
   reports: ProductionReport[],
@@ -44,6 +75,18 @@ export const buildProductionReportExportRows = (
 ): ProductionReportExportRow[] => {
   const hasWO = lookups.getWorkOrder && reports.some((r) => r.workOrderId);
   const hasCosts = costMap && costMap.size > 0;
+  const savedLineNames = collectSavedLineNames(reports);
+  const resolveLine = (id: string): string => {
+    const current = lookups.getLineName(id);
+    if (!id || (current && current !== MISSING_NAME)) return current;
+    const saved = savedLineNames.get(id);
+    return saved ? `${saved} (محذوف)` : `خط محذوف (${shortId(id)})`;
+  };
+  const resolveEmployee = (id: string): string => {
+    const current = lookups.getEmployeeName(id);
+    if (!id || (current && current !== MISSING_NAME)) return current;
+    return `مشرف محذوف (${shortId(id)})`;
+  };
   return reports.map((r) => {
     const wasteQuantity = getReportWaste(r);
     const presence = summarizeWorkerPresenceDays((r.workerOutputs ?? []).map((row) => ({
@@ -56,9 +99,10 @@ export const buildProductionReportExportRows = (
     const row: ProductionReportExportRow = {
       'كود التقرير': r.reportCode || '—',
       التاريخ: r.date,
-      'خط الإنتاج': lookups.getLineName(r.lineId),
+      'خط الإنتاج': resolveLine(r.lineId),
       المنتج: lookups.getProductName(r.productId, r.reportType, r.productNameSnapshot),
-      الموظف: lookups.getEmployeeName(r.employeeId),
+      ...(lookups.getProductCategory ? categoryColumns(lookups.getProductCategory(r.productId)) : {}),
+      الموظف: resolveEmployee(r.employeeId),
       'الكمية المنتجة': r.quantityProduced || 0,
       الهالك: wasteQuantity,
       'نسبة الهالك %': `${wasteRatio}%`,
