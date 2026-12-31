@@ -283,6 +283,25 @@
 .qms-pull-selection-title { display: block; margin-bottom: 8px; color: #334155; font-size: 0.78rem; font-weight: 800; }
 .qms-pull-card-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
 .qms-pallet-tag-grid { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.qms-pallet-action-bar {
+  position: fixed;
+  inset-inline-end: 24px;
+  bottom: 18px;
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border: 1px solid #dbe3ef;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  padding: 10px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+  backdrop-filter: blur(8px);
+}
+.qms-pallet-action-bar .qms-btn {
+  min-height: 44px;
+  font-weight: 800;
+}
 .qms-pallet-tag-container {
   border-width: 2px;
   transition: border-color 180ms ease, box-shadow 180ms ease;
@@ -1123,6 +1142,14 @@
   .qms-scrap-records-toolbar { align-items: flex-start; flex-direction: column; }
 }
 @media (max-width: 720px) {
+  .qms-pallet-action-bar {
+    inset-inline: 10px;
+    bottom: 10px;
+    justify-content: center;
+  }
+  .qms-pallet-action-bar .qms-btn {
+    flex: 1;
+  }
   .qms-scrap-catalogs { grid-template-columns: minmax(0, 1fr); }
   .qms-scrap-chart-heading { grid-template-columns: minmax(0, 1fr); }
   .qms-scrap-records-toolbar { align-items: stretch; }

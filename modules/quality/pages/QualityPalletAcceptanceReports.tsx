@@ -483,7 +483,7 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
           <small className="qms-muted">الماوس أو شاشة اللمس</small>
         </div>
       </div>
-      <div className="qms-row" style={{ marginTop: 12 }}>
+      <div className="qms-row qms-pallet-action-bar">
         <button type="button" className="qms-btn qms-btn-primary" disabled={!canSave || saving} onClick={() => void save()}>حفظ التقرير</button>
         <button type="button" className="qms-btn" disabled={!canPrint || saving} onClick={() => void print()}>حفظ وطباعة</button>
       </div>

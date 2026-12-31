@@ -3,6 +3,8 @@ import type { QualityProductionTag } from '../model';
 export interface ProductionLineOrderItem {
   id?: string;
   name?: string;
+  code?: string;
+  sortOrder?: number;
 }
 
 export function sortPalletAcceptanceTags(
@@ -10,9 +12,21 @@ export function sortPalletAcceptanceTags(
   lines: ProductionLineOrderItem[],
 ): QualityProductionTag[] {
   const lineIndex = new Map<string, number>();
-  lines.forEach((line, index) => {
+  [...lines]
+    .sort((a, b) => {
+      const aOrder = Number(a.sortOrder || 0) || Number.MAX_SAFE_INTEGER;
+      const bOrder = Number(b.sortOrder || 0) || Number.MAX_SAFE_INTEGER;
+      if (aOrder !== bOrder) return aOrder - bOrder;
+      const codeCompare = (a.code || '').localeCompare((b.code || ''), 'en', {
+        numeric: true,
+        sensitivity: 'base',
+      });
+      if (codeCompare !== 0) return codeCompare;
+      return (a.name || '').localeCompare((b.name || ''), 'ar');
+    })
+    .forEach((line, index) => {
     if (line.id) lineIndex.set(line.id, index);
-  });
+    });
   return [...tags].sort((a, b) => {
     const aIndex = a.lineId ? lineIndex.get(a.lineId) : undefined;
     const bIndex = b.lineId ? lineIndex.get(b.lineId) : undefined;
