@@ -41,8 +41,9 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
   /** The saved report being corrected; null while filling a new one. */
   const [openReport, setOpenReport] = useState<PalletAcceptanceReportRow | null>(null);
   const [savedRows, setSavedRows] = useState<PalletAcceptanceReportRow[]>([]);
-  const [from, setFrom] = useState(() => `${localDateIso().slice(0, 7)}-01`);
-  const [to, setTo] = useState(() => localDateIso());
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [rangeApplied, setRangeApplied] = useState(false);
   const [savedLoading, setSavedLoading] = useState(true);
   const [savedError, setSavedError] = useState('');
   const loadSeqRef = useRef(0);
@@ -106,6 +107,11 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     setSavedLoading(true);
     setSavedError('');
     try {
+      if (!from || !to || from > to) {
+        setSavedRows([]);
+        setSavedLoading(false);
+        return;
+      }
       const rows = await qualityPalletAcceptanceReportService.listRange(from, to);
       if (seq !== loadSeqRef.current) return;
       setSavedRows(rows.sort((a, b) => `${b.reportDate}${b.reportTime}`.localeCompare(`${a.reportDate}${a.reportTime}`)));
@@ -272,8 +278,8 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     if (!Number.isInteger(palletNumber) || palletNumber < 1) throw new Error('رقم البلته غير صالح.');
     if (!Number.isFinite(quantity) || quantity < 0) throw new Error('كمية البلته غير صالحة.');
     return {
-      reportDate: localDateIso(),
-      reportTime: localTimeHm(),
+      reportDate: dateValue,
+      reportTime: timeValue,
       productionTagId: selectedTag.id,
       lineId: selectedTag.lineId || '',
       lineName,
@@ -293,8 +299,13 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     setTagId('');
     setProductId('');
     setPalletNumber(1);
+    setPalletNumberEdited(false);
     setQuantity(0);
     setDecision('مقبول');
+    setDateEdited(false);
+    setTimeEdited(false);
+    setDateValue(localDateIso());
+    setTimeValue(`${localTimeHm()}:00`);
     showSignature(savedSignatureDataUrl);
   };
   const save = async () => {
@@ -305,7 +316,7 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
       await qualityPalletAcceptanceReportService.save({ id: openReport?.id, ...data });
       toast.success(openReport ? 'تم حفظ تعديل التقرير' : 'تم حفظ تقرير قبول ورفض البلته');
       startNew();
-      await showSavedDate(data.reportDate);
+      if (rangeApplied) await loadSavedRows();
     } catch (error) {
       toast.error(qualityUserMessage(error, 'تعذر حفظ التقرير'));
     } finally {
@@ -321,6 +332,11 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     setQuantityDrafts((current) => ({ ...current, [row.productionTagId]: row.quantity }));
     updateQuantityDraft(row.productionTagId, row.quantity);
     setDecision(row.decision);
+    setDateValue(row.reportDate);
+    setTimeValue(row.reportTime);
+    setDateEdited(true);
+    setTimeEdited(true);
+    setPalletNumberEdited(true);
     setSignatureDataUrl(row.signatureDataUrl);
     window.requestAnimationFrame(() => {
       document.getElementById('pallet-report-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -353,7 +369,7 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
       });
       toast.success('تم حفظ التقرير قبل الطباعة');
       startNew();
-      await showSavedDate(data.reportDate);
+      if (rangeApplied) await loadSavedRows();
     } catch (error) {
       toast.error(qualityUserMessage(error, 'تعذر حفظ التقرير قبل الطباعة'));
     } finally {
@@ -474,14 +490,25 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
       <div className="qms-card" style={{ marginTop: 12 }}>
         <h2 className="qms-title">التقارير المحفوظة</h2>
         <div className="qms-row" style={{ alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 12 }}>
-          <label><span className="qms-label">من</span><input className="qms-input" type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></label>
-          <label><span className="qms-label">إلى</span><input className="qms-input" type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></label>
+          <label><span className="qms-label">من يوم</span><input className="qms-input" type="date" value={from} max={to || undefined} onChange={(event) => { setRangeApplied(false); setFrom(event.target.value); }} /></label>
+          <label><span className="qms-label">إلى يوم</span><input className="qms-input" type="date" value={to} min={from || undefined} onChange={(event) => { setRangeApplied(false); setTo(event.target.value); }} /></label>
+          <button type="button" className="qms-btn qms-btn-ghost" onClick={() => {
+            setRangeApplied(false);
+            setFrom(localDateIso());
+            setTo(localDateIso());
+          }}>اليوم</button>
+          <button type="button" className="qms-btn qms-btn-primary" disabled={!from || !to || from > to} onClick={() => {
+            setRangeApplied(true);
+            void loadSavedRows();
+          }}>عرض التقارير</button>
         </div>
         {savedError ? (
           <div className="qms-row" role="alert">
             <span>{savedError}</span>
             <button type="button" className="qms-btn qms-btn-ghost" onClick={() => void loadSavedRows()}>إعادة المحاولة</button>
           </div>
+        ) : !rangeApplied ? (
+          <p className="qms-muted">اختر يومًا أو فترة ثم اضغط «عرض التقارير».</p>
         ) : savedLoading && savedRows.length === 0 ? (
           <p className="qms-muted" role="status">جارٍ تحميل التقارير…</p>
         ) : savedRows.length === 0 ? (
