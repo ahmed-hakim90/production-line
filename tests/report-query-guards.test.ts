@@ -9,4 +9,12 @@ assert.match(service, /if \(!normalizedLineId \|\| !normalizedProductId\) return
 assert.match(service, /where\('lineId', '==', normalizedLineId\)/);
 assert.match(service, /where\('productId', '==', normalizedProductId\)/);
 
+// Exports must cover the whole range: the capped getByDateRange drops the oldest reports.
+const reportsPage = readFileSync('modules/production/pages/Reports.tsx', 'utf8');
+const exportHandler = reportsPage.slice(reportsPage.indexOf('const handleExportFilteredReports'));
+assert.match(exportHandler.slice(0, 1400), /reportService\.getAllByDateRange\(from, to\)/);
+const uncapped = service.slice(service.indexOf('async getAllByDateRange'), service.indexOf('async existsForLineAndDate'));
+assert.ok(uncapped.length > 0);
+assert.doesNotMatch(uncapped, /REPORT_LIST_MAX_PAGES/);
+
 console.log('report-query-guards.test.ts passed');
