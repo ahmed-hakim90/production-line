@@ -399,7 +399,16 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
   };
 
   return (
-    <QmsPage title="تقارير قبول ورفض البلتات" subtitle="اختر وسم الإنتاج، عدّل المنتج إذا لزم، وحدد قرار البلته. الطباعة تحفظ التقرير تلقائيًا." actions={<SectorSwitch value={sector} onChange={(value) => setSector(value)} />}>
+    <QmsPage
+      title="تقارير قبول ورفض البلتات"
+      subtitle="اختر وسم الإنتاج، عدّل المنتج إذا لزم، وحدد قرار البلته. الطباعة تحفظ التقرير تلقائيًا."
+      actions={
+        <div className="qms-pallet-sector-panel">
+          <b>القسم</b>
+          <SectorSwitch value={sector} onChange={(value) => setSector(value)} />
+        </div>
+      }
+    >
       {openReport ? (
         <section className="qms-card qms-row" role="status" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
           <b>تعديل تقرير محفوظ: البلته {openReport.palletNumber} على {openReport.lineName} بتاريخ {openReport.reportDate}</b>

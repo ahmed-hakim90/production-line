@@ -219,6 +219,32 @@
 .qms-sector-switch-heading .qms-title { margin: 0; }
 .qms-sector-switch-heading .qms-action-link { min-height: 44px; padding-inline: 16px; box-shadow: 0 2px 6px rgba(145, 5, 15, 0.16); transition: background-color 140ms ease, box-shadow 140ms ease, transform 140ms ease; }
 .qms-sector-switch-heading .qms-action-link:hover:not(:disabled) { box-shadow: 0 4px 10px rgba(145, 5, 15, 0.22); transform: translateY(-1px); }
+.qms-line-samples-header-sector {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  border: 1px solid #dbe3ef;
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px 8px;
+}
+.qms-line-samples-header-sector > span {
+  color: #334155;
+  font-size: 0.76rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.qms-line-samples-header-sector .qms-row {
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+.qms-line-samples-header-sector .qms-btn {
+  min-height: 34px;
+  padding: 5px 9px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
 .qms-sticky-sector-switch > .qms-row[role="group"] { gap: 8px; }
 .qms-sticky-sector-switch > .qms-row[role="group"] .qms-btn { min-height: 42px; }
 .qms-line-pull-actions { min-width: 220px; }
@@ -283,6 +309,34 @@
 .qms-pull-selection-title { display: block; margin-bottom: 8px; color: #334155; font-size: 0.78rem; font-weight: 800; }
 .qms-pull-card-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
 .qms-pallet-tag-grid { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.qms-pallet-sector-panel {
+  display: flex;
+  align-items: center;
+  width: auto;
+  min-width: 0;
+  gap: 8px;
+  border: 1px solid #dbe3ef;
+  border-radius: 14px;
+  background: #fff;
+  padding: 10px 12px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.055);
+}
+.qms-pallet-sector-panel > b {
+  color: #0f172a;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.qms-pallet-sector-panel .qms-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.qms-pallet-sector-panel .qms-btn {
+  width: auto;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 0.76rem;
+}
 .qms-pallet-action-bar {
   position: fixed;
   inset-inline-end: 24px;
@@ -1142,6 +1196,20 @@
   .qms-scrap-records-toolbar { align-items: flex-start; flex-direction: column; }
 }
 @media (max-width: 720px) {
+  .qms-line-samples-header-sector {
+    width: 100%;
+  }
+  .qms-line-samples-header-sector .qms-row {
+    flex-wrap: wrap;
+  }
+  .qms-pallet-sector-panel {
+    min-width: 0;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .qms-pallet-sector-panel .qms-row {
+    flex-wrap: wrap;
+  }
   .qms-pallet-action-bar {
     inset-inline: 10px;
     bottom: 10px;

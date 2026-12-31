@@ -1208,6 +1208,15 @@ export const QualityLineSamples: React.FC = () => {
       subtitle="اختر وسم الخط والمنتج حسب القسم، ثم سجّل السحبة وابدأ الفحص."
       actions={
         <>
+          <div className="qms-line-samples-header-sector">
+            <span>القسم</span>
+            <SectorSwitch value={sector} onChange={(value) => {
+              setSector(value);
+              setProductionTagId('');
+              setLineId('');
+              setLineFilter('');
+            }} />
+          </div>
           {can('quality.settings.manage') ? (
             <button type="button" className="qms-btn qms-btn-dark qms-action-link" onClick={() => setStationDialogOpen(true)}>
               <Settings2 size={16} aria-hidden="true" />
@@ -1245,29 +1254,9 @@ export const QualityLineSamples: React.FC = () => {
           <span className="qms-line-stat-copy"><span>إجمالي العينات</span><strong>{summaryCounts.samples}</strong></span>
         </div>
       </section>
-
-      <section className="qms-card qms-sticky-sector-switch">
-        <div className="qms-sector-switch-heading">
-          <h2 className="qms-title">القسم</h2>
-          {canCreatePull ? (
-            <button type="button" className="qms-btn qms-btn-primary qms-action-link" onClick={() => {
-              document.getElementById('qms-pull-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }}>
-              <ClipboardPlus size={16} aria-hidden="true" />
-              تسجيل السحبة
-            </button>
-          ) : null}
-        </div>
-        <SectorSwitch value={sector} onChange={(value) => {
-          setSector(value);
-          setProductionTagId('');
-          setLineId('');
-          setLineFilter('');
-        }} />
-        {visibleProductionTags.length === 0 ? (
-          <p className="qms-muted">لا توجد أوسمة نشطة لهذا القسم. أضف وسم الخط والمنتج من إعدادات الجودة.</p>
-        ) : null}
-      </section>
+      {visibleProductionTags.length === 0 ? (
+        <p className="qms-muted" style={{ margin: '0 0 12px' }}>لا توجد أوسمة نشطة لهذا القسم. أضف وسم الخط والمنتج من إعدادات الجودة.</p>
+      ) : null}
       <section className="qms-card qms-reject-limit">
         <div className="qms-reject-limit-control">
           <label>
