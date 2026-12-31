@@ -27,14 +27,20 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
   const [tagId, setTagId] = useState('');
   const [productId, setProductId] = useState('');
   const [palletNumber, setPalletNumber] = useState<number>(1);
+  const [palletNumberEdited, setPalletNumberEdited] = useState(false);
+  const [dateValue, setDateValue] = useState(localDateIso());
+  const [timeValue, setTimeValue] = useState(`${localTimeHm()}:00`);
+  const [dateEdited, setDateEdited] = useState(false);
+  const [timeEdited, setTimeEdited] = useState(false);
   const [quantity, setQuantity] = useState<number>(0);
+  const [quantityDrafts, setQuantityDrafts] = useState<Record<string, number>>({});
+  const [displayLabelDrafts, setDisplayLabelDrafts] = useState<Record<string, string>>({});
   const [decision, setDecision] = useState<'مقبول' | 'مرفوض'>('مقبول');
   const [signatureDataUrl, setSignatureDataUrl] = useState('');
   const [savedSignatureDataUrl, setSavedSignatureDataUrl] = useState('');
   const [savedId, setSavedId] = useState('');
   const [savedRows, setSavedRows] = useState<PalletAcceptanceReportRow[]>([]);
   const [saving, setSaving] = useState(false);
-  const [now, setNow] = useState(new Date());
   const canSave = can('quality.reports.export') || can('quality.print') || can('quality.approve');
   const canPrint = can('quality.reports.export') || can('quality.print') || can('quality.approve');
 
@@ -45,9 +51,25 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(timer);
+    try {
+      const quantities = JSON.parse(window.localStorage.getItem('quality:pallet-acceptance-quantities') || '{}') as Record<string, number>;
+      const labels = JSON.parse(window.localStorage.getItem('quality:pallet-acceptance-display-labels') || '{}') as Record<string, string>;
+      setQuantityDrafts(quantities);
+      setDisplayLabelDrafts(labels);
+    } catch {
+      setQuantityDrafts({});
+      setDisplayLabelDrafts({});
+    }
   }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = new Date();
+      if (!dateEdited) setDateValue(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
+      if (!timeEdited) setTimeValue(`${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [dateEdited, timeEdited]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem('quality:pallet-acceptance-signature');
@@ -72,6 +94,27 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
       toast.error(qualityUserMessage(error, 'تعذر تحميل التقارير المحفوظة'));
     }
   };
+  const updateQuantityDraft = (tagIdValue: string, nextQuantity: number) => {
+    setQuantityDrafts((current) => {
+      const next = { ...current, [tagIdValue]: nextQuantity };
+      window.localStorage.setItem('quality:pallet-acceptance-quantities', JSON.stringify(next));
+      return next;
+    });
+  };
+  const updateDisplayLabel = (tagIdValue: string, label: string) => {
+    setDisplayLabelDrafts((current) => {
+      const next = { ...current, [tagIdValue]: label };
+      window.localStorage.setItem('quality:pallet-acceptance-display-labels', JSON.stringify(next));
+      return next;
+    });
+  };
+  const startNewReport = () => {
+    setSavedId('');
+    setPalletNumberEdited(false);
+    setPalletNumber(nextPalletNumberFor(tagId, dateValue));
+    setDecision('مقبول');
+    clearSignature();
+  };
   useEffect(() => { void loadSavedRows(); }, []);
 
   const sortedTags = useMemo(
@@ -82,9 +125,19 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
   const selectedProduct = masters.products.find((product) => product.id === productId);
   const lineName = selectedTag?.lineName || '';
   const productName = selectedProduct?.name || selectedTag?.productName || '';
+  const printProductName = displayLabelDrafts[selectedTag?.id || '']?.trim()
+    || selectedProduct?.name
+    || selectedTag?.productName
+    || '';
   const productCode = selectedProduct?.code || '';
-  const visibleDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const visibleTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+  const nextPalletNumberFor = (tagIdValue: string, date: string): number => {
+    const tag = tags.find((item) => item.id === tagIdValue);
+    if (!tag) return 1;
+    const numbers = savedRows
+      .filter((row) => row.lineName === tag.lineName && row.reportDate === date)
+      .map((row) => row.palletNumber);
+    return numbers.length ? Math.max(...numbers) + 1 : 1;
+  };
   const lineSummary = useMemo(() => {
     const summary = new Map<string, {
       lineName: string;
@@ -119,11 +172,17 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     );
   }, [savedRows]);
 
-  const selectTag = (id: string) => {
+  const selectTag = (id: string, preserveQuantity = false) => {
     setTagId(id);
     const tag = tags.find((item) => item.id === id);
     setProductId(tag?.productId || '');
+    if (!preserveQuantity) setQuantity(quantityDrafts[id] ?? 0);
+    if (!savedId && !palletNumberEdited) setPalletNumber(nextPalletNumberFor(id, dateValue));
   };
+  useEffect(() => {
+    if (savedId || palletNumberEdited) return;
+    setPalletNumber(nextPalletNumberFor(tagId, dateValue));
+  }, [savedRows, tagId, dateValue, savedId, palletNumberEdited]);
 
   const getPoint = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -184,13 +243,13 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     if (!Number.isInteger(palletNumber) || palletNumber < 1) throw new Error('رقم البلته غير صالح.');
     if (!Number.isFinite(quantity) || quantity < 0) throw new Error('كمية البلته غير صالحة.');
     return {
-      reportDate: localDateIso(),
-      reportTime: localTimeHm(),
+      reportDate: dateValue,
+      reportTime: timeValue,
       productionTagId: selectedTag.id,
       lineId: selectedTag.lineId || '',
       lineName,
       productId,
-      productName,
+      productName: printProductName,
       productCode,
       sector: selectedTag.sector,
       palletNumber,
@@ -219,7 +278,14 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     setProductId(row.productId);
     setPalletNumber(row.palletNumber);
     setQuantity(row.quantity);
+    setQuantityDrafts((current) => ({ ...current, [row.productionTagId]: row.quantity }));
+    updateQuantityDraft(row.productionTagId, row.quantity);
     setDecision(row.decision);
+    setDateValue(row.reportDate);
+    setTimeValue(row.reportTime);
+    setDateEdited(true);
+    setTimeEdited(true);
+    setPalletNumberEdited(true);
     setSignatureDataUrl(row.signatureDataUrl);
     window.requestAnimationFrame(() => {
       document.getElementById('pallet-report-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -255,7 +321,10 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
       printDocument({
         documentTitle: `قبول-رفض-بلته-${data.palletNumber}`,
         printSettings: printTemplate,
-        render: (ref) => <PalletAcceptanceReportPrint ref={ref} data={data} />,
+        pageStyle: '@page { size: A4 landscape; margin: 0; }',
+        render: (ref) => (
+          <PalletAcceptanceReportPrint ref={ref} data={data} />
+        ),
       });
       toast.success('تم حفظ التقرير قبل الطباعة');
     } catch (error) {
@@ -263,6 +332,27 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
     } finally {
       setSaving(false);
     }
+  };
+  const printSavedRow = (row: PalletAcceptanceReportRow) => {
+    if (!canPrint) return;
+    const data = {
+      reportDate: row.reportDate,
+      reportTime: row.reportTime,
+      lineName: row.lineName,
+      productName: row.productName,
+      productCode: row.productCode,
+      sector: row.sector,
+      palletNumber: row.palletNumber,
+      quantity: row.quantity,
+      decision: row.decision,
+      signatureDataUrl: row.signatureDataUrl || savedSignatureDataUrl,
+    };
+    printDocument({
+      documentTitle: `قبول-رفض-بلته-${row.palletNumber}`,
+      printSettings: printTemplate,
+      pageStyle: '@page { size: A4 landscape; margin: 0; }',
+      render: (ref) => <PalletAcceptanceReportPrint ref={ref} data={data} />,
+    });
   };
 
   return (
@@ -280,17 +370,38 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
                   </button>
                   <label className="qms-pull-tag-sample-count">
                     <span>كمية البلته</span>
-                    <input className="qms-input" type="number" min={0} step={1} value={quantity} aria-label={`كمية البلته ل${tag.lineName} - ${tag.productName}`} onChange={(event) => {
-                      setQuantity(Number(event.target.value));
-                      if (tagId !== tag.id) selectTag(tag.id);
+                    <input className="qms-input" type="number" min={0} step={1} value={quantityDrafts[tag.id] ?? 0} aria-label={`كمية البلته ل${tag.lineName} - ${tag.productName}`} onChange={(event) => {
+                      const nextQuantity = Number(event.target.value);
+                      updateQuantityDraft(tag.id, nextQuantity);
+                      setQuantity(nextQuantity);
+                      if (tagId !== tag.id) selectTag(tag.id, true);
                     }} />
+                  </label>
+                  <label className="qms-pallet-card-label">
+                    <span>الاسم الظاهر في التقرير</span>
+                    <input
+                      className="qms-input"
+                      value={displayLabelDrafts[tag.id] ?? (tagId === tag.id ? selectedProduct?.name || tag.productName : tag.productName)}
+                      onChange={(event) => updateDisplayLabel(tag.id, event.target.value)}
+                      placeholder="اكتب الجزء المطلوب من اسم المنتج"
+                    />
                   </label>
                 </div>
               ))}
             </div>
           </div>
-          <MasterSelect label="المنتج (قابل للتعديل)" value={productId} onChange={setProductId} placeholder="اختر المنتج" options={masters.products.map((product) => ({ value: product.id || '', label: product.code ? `${product.name} (${product.code})` : product.name }))} />
-          <label><span className="qms-label">رقم البلته</span><input className="qms-input" type="number" min="1" step="1" value={palletNumber} onChange={(event) => setPalletNumber(Number(event.target.value))} /></label>
+          <MasterSelect label="المنتج (قابل للتعديل)" value={productId} onChange={(id) => {
+            setProductId(id);
+            const product = masters.products.find((item) => item.id === id);
+            if (selectedTag && product) updateDisplayLabel(selectedTag.id, product.name);
+          }} placeholder="اختر المنتج" options={masters.products.map((product) => ({ value: product.id || '', label: product.code ? `${product.name} (${product.code})` : product.name }))} />
+          <label><span className="qms-label">رقم البلته</span><input className="qms-input" type="number" min="1" step="1" value={palletNumber} onChange={(event) => { setPalletNumberEdited(true); setPalletNumber(Number(event.target.value)); }} /></label>
+          <label><span className="qms-label">التاريخ</span><input className="qms-input" type="date" value={dateValue} onChange={(event) => {
+            setDateEdited(true);
+            setDateValue(event.target.value);
+            if (!savedId && !palletNumberEdited) setPalletNumber(nextPalletNumberFor(tagId, event.target.value));
+          }} /></label>
+          <label><span className="qms-label">الوقت</span><input className="qms-input" type="time" step="1" value={timeValue} onChange={(event) => { setTimeEdited(true); setTimeValue(event.target.value); }} /></label>
           <div className="qms-pallet-decision">
             <span className="qms-label">قرار البلته</span>
             <label className={`qms-pallet-decision-option qms-pallet-decision-option--accepted${decision === 'مقبول' ? ' is-selected' : ''}`}>
@@ -304,11 +415,15 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
           </div>
         </div>
         <div className="qms-pallet-selected-summary" style={{ marginTop: 14 }}>
-          <div><span>التاريخ اليوم</span><strong className="qms-pallet-english-value">{visibleDate}</strong></div>
-          <div><span>الوقت الحالي</span><strong className="qms-pallet-english-value">{visibleTime}</strong></div>
-          <div><span>الخط</span><strong>{lineName || '—'}</strong></div>
-          <div><span>المنتج</span><strong>{productName || '—'}</strong></div>
-          <div><span>القسم</span><strong>{selectedTag?.sector === 'seria' ? 'السريا' : selectedTag ? 'الأجهزة المنزلية' : '—'}</strong></div>
+          <div className="qms-pallet-date-time-row">
+            <div><span>التاريخ اليوم</span><strong className="qms-pallet-english-value">{dateValue}</strong></div>
+            <div><span>الوقت الحالي</span><strong className="qms-pallet-english-value">{timeValue}</strong></div>
+          </div>
+          <div className="qms-pallet-details-row">
+            <div><span>الخط</span><strong>{lineName || '—'}</strong></div>
+            <div><span>المنتج</span><strong>{productName || '—'}</strong></div>
+            <div><span>القسم</span><strong>{selectedTag?.sector === 'seria' ? 'السريا' : selectedTag ? 'الأجهزة المنزلية' : '—'}</strong></div>
+          </div>
         </div>
       </div>
       <div className="qms-card" style={{ marginTop: 12 }}>
@@ -324,6 +439,7 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
         </div>
       </div>
       <div className="qms-row" style={{ marginTop: 12 }}>
+        <button type="button" className="qms-btn qms-btn-ghost" onClick={startNewReport}>تقرير جديد</button>
         <button type="button" className="qms-btn qms-btn-primary" disabled={!canSave || saving} onClick={() => void save()}>حفظ التقرير</button>
         <button type="button" className="qms-btn" disabled={!canPrint || saving} onClick={() => void print()}>حفظ وطباعة</button>
       </div>
@@ -336,7 +452,7 @@ export const QualityPalletAcceptanceReports: React.FC = () => {
               <tbody>{savedRows.map((row) => (
                 <tr key={row.id}>
                   <td className="qms-pallet-english-value">{row.reportDate}</td><td className="qms-pallet-english-value">{row.reportTime}</td><td>{row.lineName}</td><td>{row.productName}</td><td className="qms-pallet-english-value">{row.palletNumber}</td><td className="qms-pallet-english-value">{row.quantity}</td><td>{row.decision}</td>
-                  <td><div className="qms-row"><button type="button" className="qms-btn qms-btn-ghost" onClick={() => editSavedRow(row)}>تعديل</button><button type="button" className="qms-btn qms-btn-danger" onClick={() => void removeSavedRow(row)}>حذف</button></div></td>
+                  <td><div className="qms-row"><button type="button" className="qms-btn qms-btn-ghost" onClick={() => editSavedRow(row)}>تعديل</button><button type="button" className="qms-btn qms-btn-ghost" disabled={!canPrint} onClick={() => printSavedRow(row)}>طباعة</button><button type="button" className="qms-btn qms-btn-danger" onClick={() => void removeSavedRow(row)}>حذف</button></div></td>
                 </tr>
               ))}</tbody>
             </table>
