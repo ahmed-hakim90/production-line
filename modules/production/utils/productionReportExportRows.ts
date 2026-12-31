@@ -45,11 +45,11 @@ const MISSING_NAME = '—';
 const text = (value: unknown): string => String(value ?? '').trim();
 const shortId = (id: string): string => id.slice(0, 6);
 
-/** Home-appliance vs seria split, read from the category path. '—' when the path names neither. */
+/** Home-appliance vs seria split, read from the category path; other trees (e.g. عناية) keep their top name. */
 export const resolveCategorySector = (categoryPath: string): string => {
   if (/سريا|سرايا/.test(categoryPath)) return 'سريا';
   if (/منزل/.test(categoryPath)) return 'منزلي';
-  return MISSING_NAME;
+  return text(categoryPath.split('>')[0]) || MISSING_NAME;
 };
 
 /** Line names saved inside worker outputs; they survive deleting the line itself. */
@@ -61,6 +61,27 @@ const collectSavedLineNames = (reports: ProductionReport[]): Map<string, string>
     if (id && name && name !== MISSING_NAME && name !== id && !names.has(id)) names.set(id, name);
   }));
   return names;
+};
+
+/** Wraps name lookups so a deleted line/supervisor stays identifiable instead of '—'. */
+export const withDeletedNames = (
+  reports: ProductionReport[],
+  lookups: Pick<ProductionReportExportLookupFns, 'getLineName' | 'getEmployeeName'>,
+): Pick<ProductionReportExportLookupFns, 'getLineName' | 'getEmployeeName'> => {
+  const savedLineNames = collectSavedLineNames(reports);
+  return {
+    getLineName: (id) => {
+      const current = lookups.getLineName(id);
+      if (!id || (current && current !== MISSING_NAME)) return current;
+      const saved = savedLineNames.get(id);
+      return saved ? `${saved} (محذوف)` : `خط محذوف (${shortId(id)})`;
+    },
+    getEmployeeName: (id) => {
+      const current = lookups.getEmployeeName(id);
+      if (!id || (current && current !== MISSING_NAME)) return current;
+      return `مشرف محذوف (${shortId(id)})`;
+    },
+  };
 };
 
 const categoryColumns = (path: string) => ({
@@ -75,18 +96,7 @@ export const buildProductionReportExportRows = (
 ): ProductionReportExportRow[] => {
   const hasWO = lookups.getWorkOrder && reports.some((r) => r.workOrderId);
   const hasCosts = costMap && costMap.size > 0;
-  const savedLineNames = collectSavedLineNames(reports);
-  const resolveLine = (id: string): string => {
-    const current = lookups.getLineName(id);
-    if (!id || (current && current !== MISSING_NAME)) return current;
-    const saved = savedLineNames.get(id);
-    return saved ? `${saved} (محذوف)` : `خط محذوف (${shortId(id)})`;
-  };
-  const resolveEmployee = (id: string): string => {
-    const current = lookups.getEmployeeName(id);
-    if (!id || (current && current !== MISSING_NAME)) return current;
-    return `مشرف محذوف (${shortId(id)})`;
-  };
+  const { getLineName: resolveLine, getEmployeeName: resolveEmployee } = withDeletedNames(reports, lookups);
   return reports.map((r) => {
     const wasteQuantity = getReportWaste(r);
     const presence = summarizeWorkerPresenceDays((r.workerOutputs ?? []).map((row) => ({
